@@ -1,10 +1,10 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Market } from '@/lib/types'
-import { lmsrCost, formatProbability, lmsrProb } from '@/lib/lmsr'
+import { predictionSellValue, formatProbability, lmsrProb } from '@/lib/lmsr'
 
 interface Position {
   option: string
@@ -25,6 +25,8 @@ export default function SellPanel({ market, positions }: SellPanelProps) {
   const [selectedOption, setSelectedOption] = useState<string | null>(
     holdingPositions.length === 1 ? holdingPositions[0].option : null
   )
+  const submitting = useRef(false)
+  const [refreshing, startTransition] = useTransition()
   const [shares, setShares] = useState(10)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -35,46 +37,38 @@ export default function SellPanel({ market, positions }: SellPanelProps) {
   const selectedIndex = selectedOption ? market.options.indexOf(selectedOption) : -1
 
   // Live proceeds estimate (client-side)
-  const currentCost = lmsrCost(market.q_values, market.b)
   const hypotheticalQ =
     selectedIndex >= 0
       ? market.q_values.map((q, i) => (i === selectedIndex ? q - Math.min(shares, maxShares) : q))
       : market.q_values
-  const newCost = lmsrCost(hypotheticalQ, market.b)
-  const estimatedProceeds = Math.max(0, Math.round(currentCost - newCost))
+  const quantity = Math.min(shares, maxShares)
+  const estimatedProceeds = selectedIndex >= 0 ? predictionSellValue(market.q_values, selectedIndex, market.b, quantity) : 0
 
   const currentProb = selectedIndex >= 0 ? lmsrProb(market.q_values, selectedIndex, market.b) : null
   const newProb = selectedIndex >= 0 ? lmsrProb(hypotheticalQ, selectedIndex, market.b) : null
 
   async function handleSell() {
-    if (!selectedOption || shares <= 0 || shares > maxShares) return
+    if (!selectedOption || !Number.isInteger(quantity) || quantity <= 0 || loading || refreshing || submitting.current) return
+    submitting.current = true
     setLoading(true)
     setError(null)
     setResult(null)
-
-    const { data, error: err } = await supabase.rpc('sell_position', {
-      p_market_id: market.id,
-      p_option: selectedOption,
-      p_shares: shares,
-    })
-
-    if (err) {
-      setError(err.message)
+    try {
+      const { data, error: err } = await supabase.rpc('sell_position', {
+        p_market_id: market.id, p_option: selectedOption, p_shares: quantity,
+      })
+      if (err) throw new Error(err.message)
+      setResult(data)
+      startTransition(() => router.refresh())
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Sale failed. Refresh before retrying.')
+    } finally {
+      submitting.current = false
       setLoading(false)
-      return
     }
-
-    setResult(data as number)
-    setLoading(false)
-    setTimeout(() => {
-      router.refresh()
-      setResult(null)
-      setSelectedOption(holdingPositions.length === 1 ? holdingPositions[0].option : null)
-      setShares(10)
-    }, 1500)
   }
 
-  if (holdingPositions.length === 0) return null
+  if (holdingPositions.length === 0 || market.accounting_version !== 2) return null
 
   return (
     <div className="ak-card p-5 space-y-4">
@@ -87,6 +81,7 @@ export default function SellPanel({ market, positions }: SellPanelProps) {
             {holdingPositions.map(p => (
               <button
                 key={p.option}
+                disabled={loading || refreshing}
                 onClick={() => { setSelectedOption(p.option); setShares(Math.min(shares, p.net)) }}
                 className={`w-full rounded-xl border px-3 py-2 text-left text-sm transition-colors ${
                   selectedOption === p.option
@@ -120,6 +115,8 @@ export default function SellPanel({ market, positions }: SellPanelProps) {
             </div>
             <input
               type="range"
+              aria-label="Outcome shares to sell"
+              disabled={loading || refreshing}
               min={1}
               max={maxShares}
               step={1}
@@ -160,10 +157,10 @@ export default function SellPanel({ market, positions }: SellPanelProps) {
 
           <button
             onClick={handleSell}
-            disabled={loading || shares <= 0}
+            disabled={loading || refreshing || quantity <= 0}
             className="w-full rounded-xl bg-orange-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-orange-700 disabled:opacity-50 dark:bg-orange-500 dark:hover:bg-orange-600"
           >
-            {loading ? 'Selling…' : `Sell ${Math.min(shares, maxShares)} shares (~${estimatedProceeds} pts)`}
+            {loading || refreshing ? 'Selling…' : `Sell ${Math.min(shares, maxShares)} shares (~${estimatedProceeds} pts)`}
           </button>
         </>
       )}

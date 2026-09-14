@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Stock, Profile } from '@/lib/types'
@@ -16,6 +16,8 @@ export default function TradePanel({ stock, profile, yourShares }: TradePanelPro
   const router = useRouter()
   const supabase = createClient()
 
+  const submitting = useRef(false)
+  const [refreshing, startTransition] = useTransition()
   const [side, setSide] = useState<'buy' | 'sell'>('buy')
   const [shares, setShares] = useState(1)
   const [loading, setLoading] = useState(false)
@@ -36,37 +38,32 @@ export default function TradePanel({ stock, profile, yourShares }: TradePanelPro
   const max = side === 'buy' ? Math.max(1, maxBuyable) : Math.max(1, yourShares)
 
   const canSubmit =
-    !loading &&
-    shares > 0 &&
+    !loading && !refreshing &&
+    Number.isSafeInteger(shares) && shares > 0 &&
     (side === 'buy' ? buy.total <= profile.points_balance : shares <= yourShares)
 
   async function handleTrade() {
+    if (!canSubmit || submitting.current) return
+    submitting.current = true
     setLoading(true)
     setError(null)
     setSuccess(null)
 
-    const { error: err } = await supabase.rpc(
-      side === 'buy' ? 'buy_stock' : 'sell_stock',
-      { p_stock_id: stock.id, p_shares: shares }
-    )
-
-    if (err) {
-      setError(err.message)
-      setLoading(false)
-      return
-    }
-
-    setSuccess(
-      side === 'buy'
-        ? `Bought ${shares} share${shares > 1 ? 's' : ''} for ${buy.total} pts`
-        : `Sold ${shares} share${shares > 1 ? 's' : ''} for ${sell.net} pts`
-    )
-    setLoading(false)
-    setTimeout(() => {
-      router.refresh()
-      setSuccess(null)
+    try {
+      const { data: settled, error: err } = await supabase.rpc(
+        side === 'buy' ? 'buy_stock' : 'sell_stock',
+        { p_stock_id: stock.id, p_shares: shares }
+      )
+      if (err) throw new Error(err.message)
+      setSuccess(`${side === 'buy' ? 'Bought' : 'Sold'} ${shares} share${shares > 1 ? 's' : ''} for ${settled} pts`)
       setShares(1)
-    }, 1200)
+      startTransition(() => router.refresh())
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Trade failed. Refresh before trying again.')
+    } finally {
+      submitting.current = false
+      setLoading(false)
+    }
   }
 
   if (!stock.tradable) {
@@ -83,10 +80,12 @@ export default function TradePanel({ stock, profile, yourShares }: TradePanelPro
         {(['buy', 'sell'] as const).map(opt => (
           <button
             key={opt}
+            disabled={loading || refreshing}
             onClick={() => {
               setSide(opt)
               setShares(1)
               setError(null)
+              setSuccess(null)
             }}
             className={`rounded-lg px-3 py-1.5 text-sm font-semibold capitalize transition-colors ${
               side === opt
@@ -116,15 +115,20 @@ export default function TradePanel({ stock, profile, yourShares }: TradePanelPro
         <div className="flex items-center gap-3">
           <input
             type="range"
+            aria-label="Number of shares"
+            disabled={loading || refreshing}
             min={1}
             max={Math.max(1, Math.min(max, 100))}
             step={1}
-            value={Math.min(shares, max)}
+            value={Math.min(shares, max, 100)}
             onChange={e => setShares(Number(e.target.value))}
             className={side === 'buy' ? 'w-full accent-teal-600' : 'w-full accent-red-500'}
           />
           <input
             type="number"
+            aria-label="Number of shares"
+            step={1}
+            disabled={loading || refreshing}
             min={1}
             value={shares}
             onChange={e => setShares(Math.max(1, Number(e.target.value) || 1))}
@@ -152,6 +156,8 @@ export default function TradePanel({ stock, profile, yourShares }: TradePanelPro
         )}
       </div>
 
+      <p className="text-xs text-stone-500">Estimate at the current price. Buys round up and sales round down to whole points. The receipt shows the amount actually settled.</p>
+
       {error && (
         <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-600 dark:border-red-500/40 dark:bg-red-950/30 dark:text-red-400">
           {error}
@@ -170,7 +176,7 @@ export default function TradePanel({ stock, profile, yourShares }: TradePanelPro
           side === 'buy' ? 'bg-teal-600 hover:bg-teal-700' : 'bg-red-500 hover:bg-red-600'
         }`}
       >
-        {loading
+        {loading || refreshing
           ? 'Working…'
           : side === 'buy'
             ? `Buy ${shares} for ${buy.total} pts`

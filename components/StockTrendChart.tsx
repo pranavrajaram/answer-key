@@ -47,12 +47,12 @@ export default function StockTrendChart({ series }: { series: TrendSeries[] }) {
   return (
     <div className="space-y-3">
       <div className="rounded-2xl border border-stone-200/70 bg-stone-50/60 p-2 dark:border-stone-700/60 dark:bg-stone-900/40">
-        <svg viewBox={`0 0 ${w} ${h}`} className="h-48 w-full" preserveAspectRatio="none">
+        <svg role="img" aria-label="Stock spot prices over time" viewBox={`0 0 ${w} ${h}`} className="h-48 w-full" preserveAspectRatio="none">
           {series.map((s, i) => {
             if (s.points.length === 0) return null
             const color = PALETTE[i % PALETTE.length]
             const d = s.points
-              .map((p, j) => `${j === 0 ? 'M' : 'L'}${x(p.t).toFixed(1)},${y(p.price).toFixed(1)}`)
+              .map((p, j) => j === 0 ? `M${x(p.t).toFixed(1)},${y(p.price).toFixed(1)}` : `H${x(p.t).toFixed(1)} V${y(p.price).toFixed(1)}`)
               .join(' ')
             const last = s.points[s.points.length - 1]
             return (
@@ -63,6 +63,11 @@ export default function StockTrendChart({ series }: { series: TrendSeries[] }) {
             )
           })}
         </svg>
+        <p className="flex justify-between text-xs text-stone-500">
+          <span>{new Date(tMin).toLocaleDateString('en-US', { timeZone: 'UTC' })}</span>
+          <span>{pMin.toFixed(1)} to {pMax.toFixed(1)} pts</span>
+          <span>Now</span>
+        </p>
       </div>
 
       <div className="flex flex-wrap gap-x-4 gap-y-1.5">

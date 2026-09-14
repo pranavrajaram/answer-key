@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { Profile } from '@/lib/types'
+import StockRealtime from '@/components/StockRealtime'
 import ThemeSwitcher from '@/components/ThemeSwitcher'
 
 interface NavbarProps {
@@ -22,6 +23,7 @@ export default function Navbar({ profile }: NavbarProps) {
 
   return (
     <header className="sticky top-0 z-20 border-b border-stone-200/70 bg-[var(--ak-bg)] dark:border-stone-700/60">
+      <StockRealtime />
       <div className="ak-container flex h-16 items-center justify-between">
         <Link
           href="/"
@@ -38,7 +40,7 @@ export default function Navbar({ profile }: NavbarProps) {
                 <span className="font-semibold text-stone-950 dark:text-stone-100">
                   {profile.points_balance.toLocaleString()}
                 </span>{' '}
-                pts
+                cash pts
               </span>
               <span className="hidden text-sm text-stone-500 dark:text-stone-400 sm:inline">{profile.username}</span>
               <button

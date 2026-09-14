@@ -105,9 +105,11 @@ export default function EventProposeForm({ stockId, ticker }: EventProposeFormPr
       {isCustom ? (
         <div className="grid grid-cols-2 gap-3">
           <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-stone-500 dark:text-stone-400">Price change %</span>
+            <span className="mb-1 block text-xs font-semibold text-stone-500 dark:text-stone-400">Base price change %</span>
             <input
               type="number"
+              min={-99}
+              max={400}
               value={customPct}
               onChange={e => setCustomPct(Number(e.target.value) || 0)}
               className="w-full rounded-lg border border-stone-200 bg-white/70 px-2 py-1.5 text-sm tabular-nums dark:border-stone-600/70 dark:bg-stone-900/50 dark:text-stone-100"
@@ -146,6 +148,8 @@ export default function EventProposeForm({ stockId, ticker }: EventProposeFormPr
           className="w-full rounded-lg border border-stone-200 bg-white/70 px-3 py-1.5 text-sm dark:border-stone-600/70 dark:bg-stone-900/50 dark:text-stone-100"
         />
       </label>
+
+      <p className="text-xs text-stone-500">Events change the base price. Dividends are limited by the stock treasury and may pay less than the stated amount.</p>
 
       {error && (
         <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-600 dark:border-red-500/40 dark:bg-red-950/30 dark:text-red-400">

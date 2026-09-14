@@ -4,16 +4,8 @@ import { useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 
-interface StockRealtimeProps {
-  // Optional: only react to changes for this stock (detail page). Omit to
-  // listen for any stock change (index page).
-  stockId?: string
-}
-
-// Subscribes to live stock changes and refreshes the server components so
-// prices/holdings/events update without a manual reload. Debounced so a burst
-// of changes triggers a single refresh.
-export default function StockRealtime({ stockId }: StockRealtimeProps) {
+// Refresh balances, holdings and prices together on every page with a navbar.
+export default function StockRealtime() {
   const router = useRouter()
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -25,33 +17,43 @@ export default function StockRealtime({ stockId }: StockRealtimeProps) {
       timer.current = setTimeout(() => router.refresh(), 350)
     }
 
-    const filter = stockId ? `stock_id=eq.${stockId}` : undefined
-
     const channel = supabase
-      .channel(`stocks-realtime-${stockId ?? 'all'}`)
+      .channel('stocks-realtime-all')
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'stock_trades', ...(filter ? { filter } : {}) },
+        { event: '*', schema: 'public', table: 'stock_trades' },
         scheduleRefresh
       )
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'stock_events', ...(filter ? { filter } : {}) },
+        { event: '*', schema: 'public', table: 'stock_events' },
         scheduleRefresh
       )
       .on(
         'postgres_changes',
         // stocks PK is `id`, not `stock_id`
-        { event: 'UPDATE', schema: 'public', table: 'stocks', ...(stockId ? { filter: `id=eq.${stockId}` } : {}) },
+        { event: 'UPDATE', schema: 'public', table: 'stocks' },
         scheduleRefresh
       )
-      .subscribe()
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'markets' }, scheduleRefresh)
+      .subscribe(status => { if (status === 'SUBSCRIBED') scheduleRefresh() })
+
+    // Recover missed websocket messages and stale tabs without requiring a reload.
+    const refreshVisible = () => {
+      if (document.visibilityState === 'visible') scheduleRefresh()
+    }
+    const poll = setInterval(refreshVisible, 30_000)
+    window.addEventListener('focus', refreshVisible)
+    document.addEventListener('visibilitychange', refreshVisible)
 
     return () => {
+      clearInterval(poll)
+      window.removeEventListener('focus', refreshVisible)
+      document.removeEventListener('visibilitychange', refreshVisible)
       if (timer.current) clearTimeout(timer.current)
       supabase.removeChannel(channel)
     }
-  }, [router, stockId])
+  }, [router])
 
   return null
 }

@@ -1,3 +1,6 @@
+import { allRows } from '@/lib/supabase/allRows'
+import { loadPortfolio } from '@/lib/portfolio'
+import { predictionPositions, predictionValues } from '@/lib/predictionPositions'
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
@@ -29,8 +32,8 @@ export default async function MarketPage({ params }: PageProps) {
     await Promise.all([
       supabase.from('markets').select('*, profiles(username)').eq('id', id).single(),
       supabase.from('profiles').select('*').eq('id', user.id).single(),
-      supabase.from('bets').select('*, profiles(username)').eq('market_id', id).order('created_at', { ascending: false }),
-      supabase.from('sells').select('*').eq('market_id', id).eq('user_id', user.id),
+      allRows(supabase.from('bets').select('*, profiles(username)').eq('market_id', id).order('created_at', { ascending: false }).order('id')),
+      allRows(supabase.from('sells').select('*').eq('market_id', id).order('id')),
       supabase.from('comments').select('*, profiles(username)').eq('market_id', id).order('created_at', { ascending: false }),
     ])
 
@@ -38,27 +41,21 @@ export default async function MarketPage({ params }: PageProps) {
 
   const isCreator = market.creator_id === user.id
   const isResolved = !!market.resolved_option
-  const isOpen = !isResolved && new Date(market.closes_at) > new Date()
+  const isCancelled = !!market.cancelled_at
+  const isOpen = !isResolved && !isCancelled && market.accounting_version === 2 && new Date(market.closes_at) > new Date()
 
   // Compute user's net position per option
   const myBets = (bets ?? []).filter((b: Bet) => b.user_id === user.id)
-  const positions = market.options.map((opt: string) => {
-    const bought = myBets.filter((b: Bet) => b.option === opt).reduce((s: number, b: Bet) => s + b.amount, 0)
-    const sold = (sells ?? []).filter((s: { option: string }) => s.option === opt).reduce((sum: number, s: { shares: number }) => sum + s.shares, 0)
-    return { option: opt, net: bought - sold }
-  })
+  const held = predictionPositions(market, bets ?? [], sells ?? []).get(user.id) ?? []
+  const positions = market.options.map((option: string, index: number) => ({ option, net: held[index] ?? 0 }))
+  const positionValue = predictionValues([market], bets ?? [], sells ?? [])[user.id] ?? 0
   const hasPositions = positions.some((p: { option: string; net: number }) => p.net > 0)
 
   const myTotalBet = myBets.reduce((s: number, b: Bet) => s + b.amount, 0)
 
-  const betsByOption: Record<string, Bet[]> = {}
-  if (bets) {
-    for (const bet of bets) {
-      if (!betsByOption[bet.option]) betsByOption[bet.option] = []
-      betsByOption[bet.option].push(bet)
-    }
-  }
-  const totalPot = (bets ?? []).reduce((s: number, b: Bet) => s + b.amount, 0)
+  const { ledger } = await loadPortfolio()
+  const payouts = ledger.filter(t => t.market_id === id && (t.kind === 'payout' || t.kind === 'refund'))
+  const totalSpent = (bets ?? []).reduce((sum, b) => sum + b.amount, 0)
 
   return (
     <div className="ak-page">
@@ -81,7 +78,7 @@ export default async function MarketPage({ params }: PageProps) {
                 <h1 className="text-xl font-semibold leading-snug tracking-tight text-stone-950 dark:text-stone-100">
                   {market.question}
                 </h1>
-                {isResolved ? (
+                {isCancelled ? <span className="ak-badge">Cancelled</span> : isResolved ? (
                   <span className="ak-badge bg-teal-50 text-teal-700 dark:bg-teal-950/45 dark:text-teal-300">
                     Resolved: {market.resolved_option}
                   </span>
@@ -107,56 +104,20 @@ export default async function MarketPage({ params }: PageProps) {
                     {market.profiles?.username ?? 'unknown'}
                   </span>
                 </span>
-                <span>{totalPot} pts in pool · {(bets ?? []).length} bets</span>
+                <span>{totalSpent} pts spent · {(bets ?? []).length} bets</span>
               </div>
             </div>
 
-            {/* Resolved payout breakdown */}
-            {isResolved && (
-              <div className="ak-card p-4 sm:p-6">
-                <h2 className="mb-4 font-semibold text-stone-900 dark:text-stone-100">Resolution</h2>
-                <div className="space-y-3">
-                  {market.options.map((opt: string) => {
-                    const optBets = betsByOption[opt] ?? []
-                    const optTotal = optBets.reduce((s: number, b: Bet) => s + b.amount, 0)
-                    const isWinner = opt === market.resolved_option
-
-                    return (
-                      <div
-                        key={opt}
-                        className={`rounded-xl p-3 ${
-                          isWinner
-                            ? 'border border-teal-200 bg-teal-50 dark:border-teal-800/50 dark:bg-teal-950/25'
-                            : 'bg-stone-50/80 dark:bg-stone-900/40'
-                        }`}
-                      >
-                        <div className="flex justify-between items-center mb-2">
-                          <span
-                            className={`text-sm font-medium ${isWinner ? 'text-teal-800 dark:text-teal-300' : 'text-stone-600 dark:text-stone-400'}`}
-                          >
-                            {opt} {isWinner && '✓'}
-                          </span>
-                          <span className="text-xs text-stone-500 dark:text-stone-500">{optTotal} pts</span>
-                        </div>
-                        {isWinner && optBets.length > 0 && (
-                          <div className="space-y-1">
-                            {optBets.map((b: Bet) => {
-                              const payout = optTotal > 0 ? Math.round((b.amount / optTotal) * totalPot) : 0
-                              return (
-                                <div key={b.id} className="flex justify-between text-xs text-teal-700 dark:text-teal-400">
-                                  <span>{b.profiles?.username ?? 'unknown'}</span>
-                                  <span className="font-medium">+{payout} pts</span>
-                                </div>
-                              )
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
+            {!isResolved && !isCancelled && market.accounting_version === 1 && (
+              <p className="ak-card p-4 text-sm text-stone-500">This legacy pool keeps its pooled payout rules. Trading is frozen until the creator resolves it or refunds it.</p>
             )}
+            {(isResolved || isCancelled) && <div className="ak-card p-4 sm:p-6">
+              <h2 className="mb-3 font-semibold">{isCancelled ? 'Cancellation payments' : 'Recorded payouts'}</h2>
+              {payouts.length === 0 ? <p className="text-sm text-stone-500">No payouts recorded.</p> : payouts.map(p => <div key={p.id} className="flex justify-between text-sm">
+                <span>{(bets ?? []).find((b: Bet) => b.user_id === p.user_id)?.profiles?.username ?? 'Player'}</span>
+                <span>{p.amount} pts</span>
+              </div>)}
+            </div>}
 
             {/* Bet history */}
             {(bets ?? []).length > 0 && (
@@ -180,7 +141,7 @@ export default async function MarketPage({ params }: PageProps) {
                         <span className="text-stone-400 dark:text-stone-500">bet on</span>
                         <span className="font-medium text-stone-700 dark:text-stone-300">{b.option}</span>
                       </div>
-                      <span className="tabular-nums text-stone-500 dark:text-stone-400">{b.amount} pts</span>
+                      <span className="tabular-nums text-stone-500 dark:text-stone-400">{b.shares ?? b.amount} shares · {b.amount} pts</span>
                     </div>
                   ))}
                 </div>
@@ -205,7 +166,7 @@ export default async function MarketPage({ params }: PageProps) {
               <SellPanel market={market} positions={positions} />
             )}
 
-            {isCreator && !isResolved && (
+            {isCreator && !isResolved && !isCancelled && (
               <Link
                 href={`/markets/${market.id}/resolve`}
                 className="ak-button-secondary block py-3 text-center"
@@ -214,13 +175,13 @@ export default async function MarketPage({ params }: PageProps) {
               </Link>
             )}
 
-            {isCreator && !isResolved && (
-              <DeleteMarketButton marketId={market.id} />
+            {isCreator && !isResolved && !isCancelled && (
+              <DeleteMarketButton marketId={market.id} accountingVersion={market.accounting_version} optionCount={market.options.length} />
             )}
 
             {myBets.length > 0 && (
               <div className="ak-card p-4">
-                <p className="mb-2 text-xs font-semibold text-stone-500 dark:text-stone-400">Your positions</p>
+                <p className="mb-2 text-xs font-semibold text-stone-500 dark:text-stone-400">{isResolved || isCancelled ? 'Positions at settlement' : 'Your positions'}</p>
                 <div className="space-y-1.5">
                   {positions.filter((p: { option: string; net: number }) => p.net > 0 || myBets.some((b: Bet) => b.option === p.option)).map((p: { option: string; net: number }) => (
                     <div key={p.option} className="flex justify-between text-sm">
@@ -238,6 +199,9 @@ export default async function MarketPage({ params }: PageProps) {
                     <span>Total spent</span>
                     <span className="font-semibold">{myTotalBet} pts</span>
                   </div>
+                  {!isResolved && !isCancelled && <div className="flex justify-between text-xs text-stone-500">
+                    <span>Estimated current value</span><span>{positionValue.toFixed(1)} pts</span>
+                  </div>}
                 </div>
               </div>
             )}

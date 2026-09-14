@@ -155,6 +155,7 @@ export default function NewMarketPage() {
           Set a clear question, choose the possible outcomes, and seed the starting odds.
         </p>
 
+        <p className="mb-4 text-sm text-stone-500">Winning shares pay 1 point each. Losing shares pay 0. If cancelled, remaining shares settle at equal outcome prices, which can be less than their purchase cost.</p>
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="ak-card space-y-5 p-4 sm:p-6">
 

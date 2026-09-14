@@ -35,8 +35,8 @@ export const EVENT_CONFIRM_THRESHOLD = 2
 // Human-readable price effect, e.g. "+15%" or "−30%".
 export function multiplierLabel(multiplier: number): string {
   const pct = Math.round((multiplier - 1) * 100)
-  if (pct === 0) return 'no price change'
-  return `${pct > 0 ? '+' : '−'}${Math.abs(pct)}%`
+  if (pct === 0) return 'no base price change'
+  return `${pct > 0 ? '+' : '−'}${Math.abs(pct)}% base price`
 }
 
 export function emojiForEvent(type: string): string {

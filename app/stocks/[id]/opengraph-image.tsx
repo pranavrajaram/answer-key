@@ -1,6 +1,7 @@
+import { allRows } from '@/lib/supabase/allRows'
 import { ImageResponse } from 'next/og'
 import { createClient } from '@supabase/supabase-js'
-import { spotPrice } from '@/lib/stockMarket'
+import { spotPrice, stockHistory } from '@/lib/stockMarket'
 
 export const alt = 'Stock price on Answer Key'
 export const size = { width: 1200, height: 630 }
@@ -18,18 +19,19 @@ export default async function Image({ params }: { params: Promise<{ id: string }
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
   )
 
-  const [{ data: stock }, { data: trades }] = await Promise.all([
+  const [{ data: stock }, { data: trades }, { data: events }] = await Promise.all([
     supabase
       .from('stocks')
-      .select('ticker, base_price, slope, shares_outstanding, profiles!stocks_profile_id_fkey(username)')
+      .select('ticker, base_price, slope, shares_outstanding, created_at, profiles!stocks_profile_id_fkey(username)')
       .eq('id', id)
       .single(),
-    supabase
+    allRows(supabase
       .from('stock_trades')
-      .select('spot_after, created_at')
+      .select('side, shares, spot_after, created_at')
       .eq('stock_id', id)
       .order('created_at', { ascending: false })
-      .limit(50),
+      .order('id')),
+    allRows(supabase.from('stock_events').select('status, multiplier, applied_at').eq('stock_id', id).eq('status', 'applied').order('id')),
   ])
 
   const ticker = stock?.ticker ?? '???'
@@ -38,37 +40,30 @@ export default async function Image({ params }: { params: Promise<{ id: string }
     (stock?.profiles as { username?: string } | null)?.username ?? 'unknown'
   const spot = stock ? spotPrice(stock.base_price, stock.slope, stock.shares_outstanding) : 0
 
-  // 24h change from the most recent trade at least 24h old.
-  const cutoff = new Date().getTime() - 24 * 60 * 60 * 1000
+  const history = stock ? stockHistory(stock, trades ?? [], events ?? []) : []
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000
   let ref: number | null = null
-  for (const t of trades ?? []) {
-    if (new Date(t.created_at).getTime() <= cutoff) {
-      ref = t.spot_after
-      break
-    }
-  }
+  for (const point of history) if (point.t <= cutoff) ref = point.price
   const changePct = ref !== null && ref > 0 ? ((spot - ref) / ref) * 100 : null
   const up = changePct !== null && changePct > 0
   const down = changePct !== null && changePct < 0
   const changeColor = up ? '#14b8a6' : down ? '#f87171' : '#a8a29e'
   const changeText =
-    changePct === null ? '' : `${up ? '▲' : down ? '▼' : ''} ${Math.abs(changePct).toFixed(1)}% today`
+    changePct === null ? '' : `${up ? '▲' : down ? '▼' : ''} ${Math.abs(changePct).toFixed(1)}% over 24h`
 
-  // Sparkline from trade history (oldest → newest) + current spot.
-  const points = [...(trades ?? [])].reverse().map(t => t.spot_after)
-  points.push(spot)
+  const points = history
   let spark = ''
   if (points.length >= 2) {
     const w = 1040
     const h = 160
-    const min = Math.min(...points)
-    const max = Math.max(...points)
+    const min = Math.min(...points.map(p => p.price))
+    const max = Math.max(...points.map(p => p.price))
     const range = max - min || 1
     spark = points
       .map((p, i) => {
-        const x = (i / (points.length - 1)) * w
-        const y = h - ((p - min) / range) * h
-        return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`
+        const x = ((p.t - points[0].t) / (points[points.length - 1].t - points[0].t || 1)) * w
+        const y = h - ((p.price - min) / range) * h
+        return i === 0 ? `M${x.toFixed(1)},${y.toFixed(1)}` : `H${x.toFixed(1)} V${y.toFixed(1)}`
       })
       .join(' ')
   }

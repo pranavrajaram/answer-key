@@ -47,3 +47,8 @@ Open [http://localhost:3000](http://localhost:3000).
 ## LMSR pricing
 
 The app uses the Logarithmic Market Scoring Rule. Probabilities update continuously based on bet volume — putting more money on an option raises its price. The `b=100` liquidity constant means the market can absorb moderate bet sizes without wild swings.
+
+
+## Stock and prediction accounting updates
+
+For the local audit fixes and the move to explicit prediction shares, follow [PREDICTION_ACCOUNTING.md](PREDICTION_ACCOUNTING.md). Existing installations need `supabase/stock-audit-fixes.sql` followed by `supabase/prediction-accounting.sql` before the corresponding app deployment. Existing pools freeze trading at that migration; balances and historical records are preserved.

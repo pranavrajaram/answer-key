@@ -20,7 +20,7 @@ export interface StatsMetricOption {
 export interface StatsGraphPoint {
   timestamp: string
   value: number | null
-  annotation: 'zero' | 'null' | null
+  annotation: 'null' | null
 }
 
 export interface StatsGraphSeries {
@@ -46,30 +46,7 @@ const PADDING_X = 56
 const PADDING_TOP = 20
 const PADDING_BOTTOM = 36
 
-/** Catmull–Rom style smoothing: cubic Bézier through points (natural tension). */
-function smoothPathThroughPoints(points: { x: number; y: number }[]): string {
-  if (points.length === 0) return ''
-  if (points.length === 1) return `M ${points[0].x} ${points[0].y}`
-  if (points.length === 2) {
-    return `M ${points[0].x} ${points[0].y} L ${points[1].x} ${points[1].y}`
-  }
-
-  let d = `M ${points[0].x} ${points[0].y}`
-  for (let i = 0; i < points.length - 1; i++) {
-    const p0 = points[i === 0 ? 0 : i - 1]
-    const p1 = points[i]
-    const p2 = points[i + 1]
-    const p3 = points[i + 2] ?? p2
-    const cp1x = p1.x + (p2.x - p0.x) / 6
-    const cp1y = p1.y + (p2.y - p0.y) / 6
-    const cp2x = p2.x - (p3.x - p1.x) / 6
-    const cp2y = p2.y - (p3.y - p1.y) / 6
-    d += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${p2.x} ${p2.y}`
-  }
-  return d
-}
-
-/** Build SVG `d` for a series with gaps (null): smooth each contiguous run separately. */
+/** Build SVG `d` for a series with gaps (null): keep gaps and use steps at actual changes. */
 function pathDForSeriesWithGaps(
   seriesPoints: StatsGraphPoint[],
   getX: (index: number) => number,
@@ -89,7 +66,7 @@ function pathDForSeriesWithGaps(
   })
   if (current.length) segments.push(current)
 
-  return segments.map(seg => smoothPathThroughPoints(seg)).join(' ')
+  return segments.map(seg => seg.map((p, i) => i === 0 ? `M ${p.x} ${p.y}` : `H ${p.x} V ${p.y}`).join(' ')).join(' ')
 }
 
 function formatDateLabel(value: string) {
@@ -148,7 +125,10 @@ export default function StatsGraph({ metrics, defaultMetric }: StatsGraphProps) 
   const pointCount = metric.series[0]?.points.length ?? 0
   const getX = (index: number) => {
     if (pointCount <= 1) return CHART_WIDTH / 2
-    return PADDING_X + (index / (pointCount - 1)) * (CHART_WIDTH - PADDING_X * 2)
+    const points = metric.series[0].points
+    const first = Date.parse(points[0].timestamp)
+    const span = Date.parse(points[pointCount - 1].timestamp) - first || 1
+    return PADDING_X + ((Date.parse(points[index].timestamp) - first) / span) * (CHART_WIDTH - PADDING_X * 2)
   }
   const getY = (value: number) => {
     const ratio = (value - chartData.minY) / (chartData.maxY - chartData.minY || 1)
@@ -251,7 +231,6 @@ export default function StatsGraph({ metrics, defaultMetric }: StatsGraphProps) 
 
       <div className="flex flex-wrap gap-2">
         {chartData.allSeries.map(series => {
-          const hiddenZeros = series.points.filter(point => point.annotation === 'zero').length
           const hiddenNulls = series.points.filter(point => point.annotation === 'null').length
           const latestVisible = [...series.points]
             .map((point, index) => ({ point, index }))
@@ -272,11 +251,9 @@ export default function StatsGraph({ metrics, defaultMetric }: StatsGraphProps) 
                     : '—'}
                 </span>
               </div>
-              {(hiddenZeros > 0 || hiddenNulls > 0) && (
+              {(hiddenNulls > 0) && (
                 <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400/90">
-                  Hidden points: {hiddenZeros > 0 ? `${hiddenZeros} zero` : ''}
-                  {hiddenZeros > 0 && hiddenNulls > 0 ? ', ' : ''}
-                  {hiddenNulls > 0 ? `${hiddenNulls} null` : ''}
+                  {hiddenNulls} points without data
                 </p>
               )}
             </div>

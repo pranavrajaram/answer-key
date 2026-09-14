@@ -8,7 +8,7 @@ interface MarketCardProps {
 }
 
 export default function MarketCard({ market }: MarketCardProps) {
-  const isOpen = !market.resolved_option && new Date(market.closes_at) > new Date()
+  const isOpen = market.accounting_version === 2 && !market.cancelled_at && !market.resolved_option && new Date(market.closes_at) > new Date()
 
   return (
     <Link href={`/markets/${market.id}`} prefetch className="block">
@@ -25,7 +25,7 @@ export default function MarketCard({ market }: MarketCardProps) {
             </span>
           ) : (
             <span className="ak-badge bg-stone-100 text-stone-500 dark:bg-stone-800 dark:text-stone-400">
-              Closed
+              {market.cancelled_at ? 'Cancelled' : market.accounting_version === 1 ? 'Legacy pool · awaiting settlement' : 'Closed'}
             </span>
           )}
         </div>

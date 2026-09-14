@@ -1,16 +1,19 @@
 'use client'
 
+import { predictionPayouts } from '@/lib/predictionPositions'
+
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import { Market, Bet } from '@/lib/types'
+import { Market, Bet, PredictionSale } from '@/lib/types'
 
 interface ResolvePanelProps {
   market: Market
   bets: Bet[]
+  sells: PredictionSale[]
 }
 
-export default function ResolvePanel({ market, bets }: ResolvePanelProps) {
+export default function ResolvePanel({ market, bets, sells }: ResolvePanelProps) {
   const router = useRouter()
   const supabase = createClient()
 
@@ -19,15 +22,8 @@ export default function ResolvePanel({ market, bets }: ResolvePanelProps) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const totalPot = bets.reduce((s, b) => s + b.amount, 0)
-
   function previewPayouts(winningOption: string) {
-    const winning = bets.filter(b => b.option === winningOption)
-    const winnersPot = winning.reduce((s, b) => s + b.amount, 0)
-    return winning.map(b => ({
-      ...b,
-      payout: winnersPot > 0 ? Math.round((b.amount / winnersPot) * totalPot) : 0,
-    }))
+    return predictionPayouts(market, bets, sells, winningOption)
   }
 
   async function handleResolve() {
@@ -63,8 +59,8 @@ export default function ResolvePanel({ market, bets }: ResolvePanelProps) {
           <div className="space-y-1.5 rounded-xl border border-stone-200/80 bg-stone-50/80 p-3 dark:border-stone-700/60 dark:bg-stone-900/40">
             <p className="mb-2 text-xs font-semibold text-stone-500 dark:text-stone-400">Payouts</p>
             {payouts.map(b => (
-              <div key={b.id} className="flex justify-between text-sm">
-                <span className="text-stone-600 dark:text-stone-400">{b.user_id}</span>
+              <div key={b.userId} className="flex justify-between text-sm">
+                <span className="text-stone-600 dark:text-stone-400">{bets.find(bet => bet.user_id === b.userId)?.profiles?.username ?? b.userId}</span>
                 <span className="font-semibold text-teal-700 dark:text-teal-400">+{b.payout} pts</span>
               </div>
             ))}

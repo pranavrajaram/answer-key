@@ -2,7 +2,9 @@ import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
 import { Market } from '@/lib/types'
-import { spotPrice } from '@/lib/stockMarket'
+import { loadPortfolio } from '@/lib/portfolio'
+import { predictionPositions } from '@/lib/predictionPositions'
+import PortfolioSummary from '@/components/PortfolioSummary'
 import Navbar from '@/components/Navbar'
 import MarketCard from '@/components/MarketCard'
 import LeaderboardWithPortfolio from '@/components/LeaderboardWithPortfolio'
@@ -26,57 +28,16 @@ export default async function DashboardPage() {
   } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 
-  const [
-    { data: profile },
-    { data: markets },
-    { data: allBets },
-    { data: allProfiles },
-    { data: allStocks },
-    { data: allHoldings },
-  ] = await Promise.all([
-    supabase.from('profiles').select('*').eq('id', user.id).single(),
-    supabase.from('markets').select('*, profiles(username)').order('created_at', { ascending: false }),
-    supabase.from('bets').select('user_id, market_id, option, amount'),
-    supabase.from('profiles').select('id, username, points_balance'),
-    supabase.from('stocks').select('id, base_price, slope, shares_outstanding'),
-    supabase.from('stock_holdings').select('user_id, stock_id, shares'),
-  ])
-
-  // Leaderboard score = liquid points + market value of stock holdings.
-  const spotByStock: Record<string, number> = {}
-  for (const s of (allStocks ?? []) as {
-    id: string
-    base_price: number
-    slope: number
-    shares_outstanding: number
-  }[]) {
-    spotByStock[s.id] = spotPrice(s.base_price, s.slope, s.shares_outstanding)
-  }
-  const stockValueByUser: Record<string, number> = {}
-  for (const h of (allHoldings ?? []) as { user_id: string; stock_id: string; shares: number }[]) {
-    if (h.shares <= 0) continue
-    stockValueByUser[h.user_id] =
-      (stockValueByUser[h.user_id] ?? 0) + h.shares * (spotByStock[h.stock_id] ?? 0)
-  }
-  const leaderboard = ((allProfiles ?? []) as { id: string; username: string; points_balance: number }[])
-    .map(p => {
-      const stockValue = Math.round(stockValueByUser[p.id] ?? 0)
-      return {
-        id: p.id,
-        username: p.username,
-        points_balance: p.points_balance,
-        stockValue,
-        netWorth: p.points_balance + stockValue,
-      }
-    })
-    .sort((a, b) => b.netWorth - a.netWorth)
-    .slice(0, 10)
+  const { summaries, markets: allMarkets, bets: allBets, sells, ledger } = await loadPortfolio()
+  const markets = allMarkets.filter(m => !m.cancelled_at)
+  const profile = summaries.find(p => p.id === user.id) ?? null
+  const leaderboard = [...summaries].sort((a, b) => b.netWorth - a.netWorth).slice(0, 10)
 
   const openMarkets = (markets ?? []).filter(
-    (m: Market) => !m.resolved_option && new Date(m.closes_at) > new Date()
+    (m: Market) => m.accounting_version === 2 && !m.resolved_option && new Date(m.closes_at) > new Date()
   )
   const closedUnresolved = (markets ?? []).filter(
-    (m: Market) => !m.resolved_option && new Date(m.closes_at) <= new Date()
+    (m: Market) => !m.resolved_option && (m.accounting_version !== 2 || new Date(m.closes_at) <= new Date())
   )
   const resolvedMarkets = (markets ?? []).filter((m: Market) => !!m.resolved_option)
 
@@ -91,19 +52,11 @@ export default async function DashboardPage() {
     ...openMarkets.map((m: Market) => m.id),
     ...closedUnresolved.map((m: Market) => m.id),
   ])
-  const marketById = Object.fromEntries((markets ?? []).map((m: Market) => [m.id, m]))
-
   const portfolios: Record<string, { marketId: string; question: string; options: string[] }[]> = {}
-  for (const bet of (allBets ?? []) as BetRow[]) {
-    if (!activeMarketIds.has(bet.market_id)) continue
-    const market = marketById[bet.market_id]
-    if (!market) continue
-    if (!portfolios[bet.user_id]) portfolios[bet.user_id] = []
-    const existing = portfolios[bet.user_id].find(p => p.marketId === bet.market_id)
-    if (existing) {
-      if (!existing.options.includes(bet.option)) existing.options.push(bet.option)
-    } else {
-      portfolios[bet.user_id].push({ marketId: bet.market_id, question: market.question, options: [bet.option] })
+  for (const market of markets.filter(m => activeMarketIds.has(m.id))) {
+    for (const [userId, shares] of predictionPositions(market, allBets, sells)) {
+      const options = market.options.filter((_, i) => shares[i] > 0)
+      if (options.length) (portfolios[userId] ??= []).push({ marketId: market.id, question: market.question, options })
     }
   }
 
@@ -129,6 +82,7 @@ export default async function DashboardPage() {
         </div>
 
         <TabNav />
+        <PortfolioSummary userId={user.id} />
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-3 xl:gap-8">
           <div className="space-y-6 xl:col-span-2">
             <section>
@@ -173,7 +127,7 @@ export default async function DashboardPage() {
                   {participatedResolved.map((market: Market) => {
                     const bets = myBets.filter((b: BetRow) => b.market_id === market.id)
                     const totalSpent = bets.reduce((s: number, b: BetRow) => s + b.amount, 0)
-                    const won = bets.some((b: BetRow) => b.option === market.resolved_option)
+                    const won = ledger.some(t => t.user_id === user.id && t.market_id === market.id && t.kind === 'payout' && t.amount > 0)
 
                     return (
                       <Link key={market.id} href={`/markets/${market.id}`}>
@@ -195,7 +149,7 @@ export default async function DashboardPage() {
                                   : 'bg-red-50 text-red-600 dark:bg-red-950/35 dark:text-red-400'
                               }`}
                             >
-                              {won ? '✓ Won' : `−${totalSpent}`}
+                              {won ? 'Won payout' : 'Settled'}
                             </span>
                           </div>
                         </div>

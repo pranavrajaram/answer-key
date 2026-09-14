@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:stocks": "node --test tests/stocks.cjs",
+    "test:stocks:db": "python3 tests/database.py"
   },
   "dependencies": {
     "@supabase/ssr": "^0.10.3",

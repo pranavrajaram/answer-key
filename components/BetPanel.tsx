@@ -1,10 +1,10 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Market, Profile } from '@/lib/types'
-import { lmsrProb, newQValues, formatProbability } from '@/lib/lmsr'
+import { lmsrProb, newQValues, formatProbability, predictionBuyCost } from '@/lib/lmsr'
 import ProbabilityBar from './ProbabilityBar'
 
 interface BetPanelProps {
@@ -17,10 +17,12 @@ export default function BetPanel({ market, profile }: BetPanelProps) {
   const supabase = createClient()
 
   const [selectedOption, setSelectedOption] = useState<string | null>(null)
-  const [amount, setAmount] = useState(50)
+  const [shares, setShares] = useState(50)
+  const submitting = useRef(false)
+  const [refreshing, startTransition] = useTransition()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState(false)
+  const [success, setSuccess] = useState<string | null>(null)
 
   const selectedIndex = selectedOption
     ? market.options.indexOf(selectedOption)
@@ -28,7 +30,7 @@ export default function BetPanel({ market, profile }: BetPanelProps) {
 
   const hypotheticalQ =
     selectedIndex >= 0
-      ? newQValues(market.q_values, selectedIndex, amount)
+      ? newQValues(market.q_values, selectedIndex, shares)
       : market.q_values
 
   const currentProb =
@@ -39,46 +41,32 @@ export default function BetPanel({ market, profile }: BetPanelProps) {
       ? lmsrProb(hypotheticalQ, selectedIndex, market.b)
       : null
 
-  // Payout estimate locked to the pre-purchase probability (the price shown when you decide to buy)
-  const estimatedPayout =
-    currentProb !== null ? Math.round(amount / currentProb) : null
-
-  const isClosed = new Date(market.closes_at) <= new Date()
+  const cost = selectedIndex >= 0 ? predictionBuyCost(market.q_values, selectedIndex, market.b, shares) : 0
+  const isClosed = !!market.cancelled_at || !!market.resolved_option || new Date(market.closes_at) <= new Date()
+  const valid = Number.isInteger(shares) && shares > 0 && shares <= 1000000 && cost <= profile.points_balance
 
   async function handleBet() {
-    if (!selectedOption || selectedIndex < 0) return
-    if (amount > profile.points_balance) {
-      setError("You don't have enough points")
-      return
-    }
-
+    if (!selectedOption || !valid || loading || refreshing || submitting.current) return
+    submitting.current = true
     setLoading(true)
     setError(null)
-
-    const updatedQ = newQValues(market.q_values, selectedIndex, amount)
-
-    const { error: err } = await supabase.rpc('place_bet', {
-      p_market_id: market.id,
-      p_option: selectedOption,
-      p_amount: amount,
-      p_new_q_values: updatedQ,
-    })
-
-    if (err) {
-      setError(err.message)
+    setSuccess(null)
+    try {
+      const { data, error: err } = await supabase.rpc('buy_prediction', {
+        p_market_id: market.id, p_option: selectedOption, p_shares: shares,
+      })
+      if (err) throw new Error(err.message)
+      setSuccess(`Bought ${shares} shares for ${data} pts`)
+      startTransition(() => router.refresh())
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Trade failed. Refresh before retrying.')
+    } finally {
+      submitting.current = false
       setLoading(false)
-      return
     }
-
-    setSuccess(true)
-    setLoading(false)
-    setTimeout(() => {
-      router.refresh()
-      setSuccess(false)
-      setSelectedOption(null)
-      setAmount(50)
-    }, 1200)
   }
+
+  if (market.accounting_version !== 2) return <p className="ak-card p-5 text-sm text-stone-500">This legacy pool keeps its pooled payout rules. Trading is frozen until it is resolved or refunded.</p>
 
   if (isClosed) {
     return (
@@ -90,7 +78,7 @@ export default function BetPanel({ market, profile }: BetPanelProps) {
 
   return (
     <div className="ak-card p-5 space-y-5">
-      <h2 className="font-semibold text-stone-900 dark:text-stone-100">Place a bet</h2>
+      <h2 className="font-semibold text-stone-900 dark:text-stone-100">Buy outcome shares</h2>
 
       {/* Option selection */}
       <div>
@@ -101,6 +89,7 @@ export default function BetPanel({ market, profile }: BetPanelProps) {
             return (
               <button
                 key={opt}
+                disabled={loading || refreshing}
                 onClick={() => setSelectedOption(opt)}
                 className={`rounded-xl border px-3 py-2.5 text-left text-sm transition-colors ${
                   selectedOption === opt
@@ -119,29 +108,31 @@ export default function BetPanel({ market, profile }: BetPanelProps) {
       {/* Amount slider */}
       <div>
         <div className="mb-2 flex items-center justify-between">
-          <p className="text-xs font-semibold text-stone-500 dark:text-stone-400">Amount</p>
-          <span className="text-sm font-semibold text-stone-900 dark:text-stone-100">{amount} pts</span>
+          <p className="text-xs font-semibold text-stone-500 dark:text-stone-400">Shares</p>
+          <span className="text-sm font-semibold text-stone-900 dark:text-stone-100">{shares} shares</span>
         </div>
         <input
           type="range"
-          min={10}
-          max={Math.min(500, profile.points_balance)}
-          step={10}
-          value={amount}
-          onChange={e => setAmount(Number(e.target.value))}
+          aria-label="Outcome shares to buy"
+          disabled={loading || refreshing}
+          min={1}
+          max={500}
+          step={1}
+          value={shares}
+          onChange={e => setShares(Number(e.target.value))}
           className="w-full accent-teal-700"
         />
         <div className="mt-1 flex justify-between text-xs text-stone-400 dark:text-stone-500">
-          <span>10</span>
+          <span>1</span>
           <span className="text-stone-500 dark:text-stone-400">{profile.points_balance} available</span>
-          <span>{Math.min(500, profile.points_balance)}</span>
+          <span>500</span>
         </div>
       </div>
 
       {/* Live odds preview */}
       {selectedOption && selectedIndex >= 0 && (
         <div className="space-y-2 rounded-xl border border-stone-200/80 bg-stone-50/80 p-3 dark:border-stone-700/60 dark:bg-stone-900/40">
-          <p className="text-xs font-semibold text-stone-500 dark:text-stone-400">New odds after your bet</p>
+          <p className="text-xs font-semibold text-stone-500 dark:text-stone-400">Estimated odds after purchase</p>
           <ProbabilityBar
             options={market.options}
             qValues={hypotheticalQ}
@@ -153,11 +144,13 @@ export default function BetPanel({ market, profile }: BetPanelProps) {
               {formatProbability(currentProb!)} → {formatProbability(newProb!)}
             </span>
             <span className="font-medium text-stone-700 dark:text-stone-200">
-              Est. payout: ~{estimatedPayout} pts
+              Pays {shares} pts if this outcome wins
             </span>
           </div>
         </div>
       )}
+
+      <p className="text-xs text-stone-500">Each winning share pays 1 point. Losing shares pay 0. The estimate includes price impact and rounds up to whole points; the receipt shows the settled cost.</p>
 
       {error && (
         <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-600 dark:border-red-500/40 dark:bg-red-950/30 dark:text-red-400">
@@ -167,16 +160,16 @@ export default function BetPanel({ market, profile }: BetPanelProps) {
 
       {success && (
         <p className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-center text-sm text-teal-700 dark:border-teal-700/50 dark:bg-teal-950/35 dark:text-teal-300">
-          Bet placed!
+          {success}
         </p>
       )}
 
       <button
         onClick={handleBet}
-        disabled={!selectedOption || loading || amount > profile.points_balance}
+        disabled={!selectedOption || loading || refreshing || !valid}
         className="ak-button-primary w-full py-2.5"
       >
-        {loading ? 'Placing bet…' : `Bet ${amount} pts on ${selectedOption ?? '—'}`}
+        {loading || refreshing ? 'Buying…' : `Buy ${shares} shares for about ${cost} pts`}
       </button>
     </div>
   )

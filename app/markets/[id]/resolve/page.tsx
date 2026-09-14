@@ -1,3 +1,4 @@
+import { allRows } from '@/lib/supabase/allRows'
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
@@ -20,15 +21,16 @@ export default async function ResolvePage({ params }: PageProps) {
   } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 
-  const [{ data: market }, { data: profile }, { data: bets }] = await Promise.all([
+  const [{ data: market }, { data: profile }, { data: bets }, { data: sells }] = await Promise.all([
     supabase.from('markets').select('*').eq('id', id).single(),
     supabase.from('profiles').select('*').eq('id', user.id).single(),
-    supabase.from('bets').select('*').eq('market_id', id),
+    allRows(supabase.from('bets').select('*, profiles(username)').eq('market_id', id).order('id')),
+    allRows(supabase.from('sells').select('*').eq('market_id', id).order('id')),
   ])
 
   if (!market) notFound()
   if (market.creator_id !== user.id) redirect(`/markets/${id}`)
-  if (market.resolved_option) redirect(`/markets/${id}`)
+  if (market.resolved_option || market.cancelled_at) redirect(`/markets/${id}`)
 
   const totalPot = (bets ?? []).reduce((s: number, b: { amount: number }) => s + b.amount, 0)
 
@@ -72,7 +74,7 @@ export default async function ResolvePage({ params }: PageProps) {
           </p>
         </div>
 
-        <ResolvePanel market={market} bets={bets ?? []} />
+        <ResolvePanel market={market} bets={bets ?? []} sells={sells ?? []} />
       </main>
     </div>
   )

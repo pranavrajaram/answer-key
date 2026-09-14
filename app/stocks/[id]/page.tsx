@@ -1,16 +1,16 @@
+import { allRows } from '@/lib/supabase/allRows'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { createClient as createServerClient } from '@/lib/supabase/server'
 import { createClient as createAnonClient } from '@supabase/supabase-js'
 import { StockTrade, StockHolding, StockEvent } from '@/lib/types'
-import { spotPrice } from '@/lib/stockMarket'
+import { spotPrice, sellTotal, stockHistory } from '@/lib/stockMarket'
 import Navbar from '@/components/Navbar'
 import TradePanel from '@/components/TradePanel'
 import StockChart from '@/components/StockChart'
 import EventFeed, { FeedEvent } from '@/components/EventFeed'
 import EventProposeForm from '@/components/EventProposeForm'
-import StockRealtime from '@/components/StockRealtime'
 import ShareStockButton from '@/components/ShareStockButton'
 
 export const revalidate = 0
@@ -66,17 +66,17 @@ export default async function StockPage({ params }: PageProps) {
       user
         ? supabase.from('profiles').select('*').eq('id', user.id).single()
         : Promise.resolve({ data: null }),
-      supabase
+      allRows(supabase
         .from('stock_trades')
         .select('*, profiles(username)')
         .eq('stock_id', id)
-        .order('created_at', { ascending: false }),
-      supabase.from('stock_holdings').select('*, profiles(username)').eq('stock_id', id),
-      supabase
+        .order('created_at', { ascending: false }).order('id')),
+      allRows(supabase.from('stock_holdings').select('*, profiles(username)').eq('stock_id', id).order('stock_id').order('user_id')),
+      allRows(supabase
         .from('stock_events')
         .select('*, profiles!stock_events_proposed_by_fkey(username)')
         .eq('stock_id', id)
-        .order('created_at', { ascending: false }),
+        .order('created_at', { ascending: false }).order('id')),
     ])
 
   if (!stock) notFound()
@@ -114,9 +114,7 @@ export default async function StockPage({ params }: PageProps) {
     ? (holdings ?? []).find((h: StockHolding) => h.user_id === user.id)?.shares ?? 0
     : 0
 
-  const orderedTrades = [...((trades ?? []) as StockTrade[])].reverse() // oldest → newest
-  const chartPoints = orderedTrades.map(t => t.spot_after)
-  if (chartPoints.length > 0) chartPoints.push(spot)
+  const chartPoints = stockHistory(stock, trades ?? [], events ?? [])
 
   const topHolders = [...((holdings ?? []) as StockHolding[])]
     .filter(h => h.shares > 0)
@@ -128,7 +126,6 @@ export default async function StockPage({ params }: PageProps) {
   return (
     <div className="ak-page">
       <Navbar profile={profile} />
-      <StockRealtime stockId={stock.id} />
 
       <main className="ak-container py-6 sm:py-8">
         <div className="mb-5 flex items-center gap-2 text-sm text-stone-400 dark:text-stone-500">
@@ -218,7 +215,7 @@ export default async function StockPage({ params }: PageProps) {
                         >
                           {t.side}
                         </span>
-                        <span className="text-stone-400 dark:text-stone-500">{t.shares} @ {t.spot_after.toFixed(1)}</span>
+                        <span className="text-stone-400 dark:text-stone-500">{t.shares} shares · price after {t.spot_after.toFixed(1)}</span>
                       </div>
                       <span className="tabular-nums text-stone-500 dark:text-stone-400">{t.cost} pts</span>
                     </div>
@@ -251,9 +248,12 @@ export default async function StockPage({ params }: PageProps) {
                 <div className="flex justify-between text-sm">
                   <span className="text-stone-700 dark:text-stone-300">{yourShares} shares</span>
                   <span className="font-semibold tabular-nums text-stone-900 dark:text-stone-100">
-                    ≈ {Math.round(yourShares * spot)} pts
+                    {Math.round(yourShares * spot)} pts at spot
                   </span>
                 </div>
+                <p className="mt-2 text-xs text-stone-500">
+                  Sell all now: {sellTotal(stock.base_price, stock.slope, stock.shares_outstanding, yourShares).net} pts after fees and price impact.
+                </p>
               </div>
             )}
           </div>

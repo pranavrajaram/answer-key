@@ -1,21 +1,17 @@
+import { loadPortfolio } from '@/lib/portfolio'
+import PortfolioSummary from '@/components/PortfolioSummary'
+import { allRows } from '@/lib/supabase/allRows'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
-import { Stock, StockHolding } from '@/lib/types'
-import { spotPrice, portfolioValue } from '@/lib/stockMarket'
+import { Stock, StockHolding, StockTrade } from '@/lib/types'
+import { spotPrice, stockHistory } from '@/lib/stockMarket'
 import Navbar from '@/components/Navbar'
 import TabNav from '@/components/TabNav'
 import StockCard from '@/components/StockCard'
 import StockTrendChart, { TrendSeries } from '@/components/StockTrendChart'
-import StockRealtime from '@/components/StockRealtime'
 import RoutePrefetcher from '@/components/RoutePrefetcher'
 
 export const revalidate = 0
-
-interface TradeRow {
-  stock_id: string
-  spot_after: number
-  created_at: string
-}
 
 export default async function StocksPage() {
   const supabase = await createClient()
@@ -25,22 +21,24 @@ export default async function StocksPage() {
   } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 
-  const [{ data: profile }, { data: stocks }, { data: holdings }, { data: trades }] =
+  const [{ data: profile }, { data: stocks }, { data: holdings }, { data: trades }, { data: events }] =
     await Promise.all([
       supabase.from('profiles').select('*').eq('id', user.id).single(),
-      supabase.from('stocks').select('*, profiles!stocks_profile_id_fkey(username)').order('created_at', { ascending: true }),
-      supabase.from('stock_holdings').select('*').eq('user_id', user.id),
-      supabase.from('stock_trades').select('stock_id, spot_after, created_at').order('created_at', { ascending: false }),
+      allRows(supabase.from('stocks').select('*, profiles!stocks_profile_id_fkey(username)').order('created_at', { ascending: true }).order('id')),
+      allRows(supabase.from('stock_holdings').select('*').eq('user_id', user.id).order('stock_id').order('user_id')),
+      allRows(supabase.from('stock_trades').select('*').order('created_at', { ascending: false }).order('id')),
+      allRows(supabase.from('stock_events').select('*').eq('status', 'applied').order('id')),
     ])
 
   const cutoff = new Date().getTime() - 24 * 60 * 60 * 1000
 
-  // For each stock, the spot price from the most recent trade at least 24h old.
+  const histories = Object.fromEntries((stocks ?? []).map((s: Stock) => [
+    s.id, stockHistory(s, (trades ?? []).filter((t: StockTrade) => t.stock_id === s.id),
+      (events ?? []).filter(e => e.stock_id === s.id)),
+  ]))
   const refPriceByStock: Record<string, number> = {}
-  for (const t of (trades ?? []) as TradeRow[]) {
-    if (new Date(t.created_at).getTime() <= cutoff && refPriceByStock[t.stock_id] === undefined) {
-      refPriceByStock[t.stock_id] = t.spot_after
-    }
+  for (const [id, points] of Object.entries(histories)) {
+    for (const point of points) if (point.t <= cutoff) refPriceByStock[id] = point.price
   }
 
   const sharesByStock: Record<string, number> = {}
@@ -71,39 +69,14 @@ export default async function StocksPage() {
     return b.price - a.price
   })
 
-  const spotByStock: Record<string, number> = {}
-  for (const r of rows) spotByStock[r.id] = r.price
+  const trendSeries: TrendSeries[] = sorted.map(r => ({ ticker: r.ticker, points: histories[r.id] }))
 
-  // Build an overlaid price trend per stock: listing price → each trade → current spot.
-  const now = new Date().getTime()
-  const tradePointsByStock: Record<string, { t: number; price: number }[]> = {}
-  for (const t of (trades ?? []) as TradeRow[]) {
-    ;(tradePointsByStock[t.stock_id] ??= []).push({
-      t: new Date(t.created_at).getTime(),
-      price: t.spot_after,
-    })
-  }
-  const stockById = Object.fromEntries((stocks ?? []).map((s: Stock) => [s.id, s]))
-  const trendSeries: TrendSeries[] = sorted.map(r => {
-    const s = stockById[r.id]
-    const created = s?.created_at ? new Date(s.created_at).getTime() : now
-    const tradePts = [...(tradePointsByStock[r.id] ?? [])].sort((a, b) => a.t - b.t)
-    return {
-      ticker: r.ticker,
-      points: [{ t: created, price: 10 }, ...tradePts, { t: now, price: r.price }],
-    }
-  })
-
-  const holdingsValue = portfolioValue(
-    (holdings ?? []).map((h: StockHolding) => ({ stockId: h.stock_id, shares: h.shares })),
-    spotByStock
-  )
-  const netWorth = (profile?.points_balance ?? 0) + Math.round(holdingsValue)
+  const { summaries } = await loadPortfolio()
+  const netWorth = summaries.find(p => p.id === user.id)?.netWorth ?? 0
 
   return (
     <div className="ak-page">
       <Navbar profile={profile} />
-      <StockRealtime />
       <RoutePrefetcher hrefs={sorted.slice(0, 12).map(r => `/stocks/${r.id}`)} />
 
       <main className="ak-container space-y-6 py-6 sm:py-8">
@@ -121,6 +94,8 @@ export default async function StocksPage() {
         </div>
 
         <TabNav />
+        <PortfolioSummary userId={user.id} />
+        <p className="text-xs text-stone-500">Cash is available to spend. Stock gains change net worth until you sell. Sale proceeds include price impact and fees.</p>
 
         {sorted.length > 0 && (
           <section className="ak-card p-4 sm:p-5">

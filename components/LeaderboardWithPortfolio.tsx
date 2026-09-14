@@ -8,6 +8,7 @@ interface LeaderboardEntry {
   username: string
   points_balance: number
   stockValue: number
+  predictionValue: number
   netWorth: number
 }
 
@@ -70,9 +71,9 @@ export default function LeaderboardWithPortfolio({ leaderboard, portfolios, curr
                   <span className="text-sm font-semibold text-stone-700 tabular-nums dark:text-stone-200">
                     {p.netWorth.toLocaleString()}
                   </span>
-                  {p.stockValue > 0 && (
+                  {p.stockValue + p.predictionValue > 0 && (
                     <span className="whitespace-nowrap text-[11px] tabular-nums text-stone-400 dark:text-stone-500">
-                      incl. {p.stockValue.toLocaleString()} in stocks
+                      {p.stockValue.toLocaleString()} stocks · {p.predictionValue.toLocaleString()} predictions
                     </span>
                   )}
                 </div>

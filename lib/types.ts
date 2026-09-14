@@ -14,6 +14,10 @@ export interface Market {
   q_values: number[]
   b: number
   closes_at: string
+  accounting_version: number
+  valuation_started_at: string
+  resolved_at: string | null
+  cancelled_at: string | null
   resolved_option: string | null
   created_at: string
   profiles?: Profile
@@ -25,6 +29,8 @@ export interface Bet {
   user_id: string
   option: string
   amount: number
+  shares: number
+  q_after: number[] | null
   created_at: string
   profiles?: Profile
 }
@@ -93,4 +99,24 @@ export interface StockEventConfirmation {
   event_id: string
   user_id: string
   vote: number
+}
+
+export interface PredictionSale {
+  id: string
+  market_id: string
+  user_id: string
+  option: string
+  shares: number
+  proceeds: number
+  q_after: number[] | null
+  created_at: string
+}
+
+export interface PortfolioTransaction {
+  id: string
+  user_id: string
+  amount: number
+  created_at: string
+  market_id: string | null
+  kind: 'stock' | 'dividend' | 'prediction' | 'payout' | 'refund' | 'other'
 }
