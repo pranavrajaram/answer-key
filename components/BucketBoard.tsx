@@ -34,6 +34,7 @@ interface Props {
   initialItems: BucketItem[]
   photoCounts: Record<string, number>
   previewMode: boolean
+  currentUserId: string
 }
 
 function buildContainers(categories: BucketCategory[], items: BucketItem[]): Containers {
@@ -77,15 +78,42 @@ function GripIcon() {
   )
 }
 
-function RowContent({ item, photos, handle }: { item: BucketItem; photos: number; handle?: React.ReactNode }) {
+function RowContent({
+  item,
+  photos,
+  handle,
+  onToggleDone,
+}: {
+  item: BucketItem
+  photos: number
+  handle?: React.ReactNode
+  onToggleDone?: () => void
+}) {
   return (
     <>
+      {onToggleDone ? (
+        <button
+          type="button"
+          onClick={onToggleDone}
+          aria-pressed={item.done}
+          aria-label={item.done ? `Mark "${item.title}" as not done` : `Check off "${item.title}"`}
+          className="group/bullet flex shrink-0 items-center self-stretch py-2.5 pl-3 pr-3"
+        >
+          <Bullet
+            done={item.done}
+            className={item.done ? '' : 'transition-colors group-hover/bullet:border-teal-500 dark:group-hover/bullet:border-teal-400'}
+          />
+        </button>
+      ) : (
+        <span className="flex shrink-0 items-center py-2.5 pl-3 pr-3">
+          <Bullet done={item.done} />
+        </span>
+      )}
       <Link
         href={`/bucket-list/${item.id}`}
         prefetch={false}
-        className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-3"
+        className="flex min-w-0 flex-1 items-center gap-3 py-2.5"
       >
-        <Bullet done={item.done} />
         <span
           className={`min-w-0 flex-1 break-words text-sm ${
             item.done ? 'text-stone-500 dark:text-stone-400' : 'font-medium text-stone-900 dark:text-stone-100'
@@ -117,7 +145,7 @@ function RowContent({ item, photos, handle }: { item: BucketItem; photos: number
   )
 }
 
-function SortableRow({ item, photos }: { item: BucketItem; photos: number }) {
+function SortableRow({ item, photos, onToggleDone }: { item: BucketItem; photos: number; onToggleDone: () => void }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: item.id,
   })
@@ -132,6 +160,7 @@ function SortableRow({ item, photos }: { item: BucketItem; photos: number }) {
       <RowContent
         item={item}
         photos={photos}
+        onToggleDone={onToggleDone}
         handle={
           <button
             ref={setActivatorNodeRef}
@@ -159,6 +188,7 @@ function CategorySection({
   onToggle,
   onRename,
   onDelete,
+  onToggleDone,
 }: {
   id: string
   name: string
@@ -169,6 +199,7 @@ function CategorySection({
   onToggle: () => void
   onRename?: () => void
   onDelete?: () => void
+  onToggleDone: (itemId: string) => void
 }) {
   const { setNodeRef, isOver } = useDroppable({ id })
   const [menuOpen, setMenuOpen] = useState(false)
@@ -232,7 +263,12 @@ function CategorySection({
         <SortableContext id={id} items={itemIds} strategy={verticalListSortingStrategy}>
           <ul className="min-h-12">
             {itemIds.map(itemId => (
-              <SortableRow key={itemId} item={itemsById[itemId]} photos={photoCounts[itemId] ?? 0} />
+              <SortableRow
+                key={itemId}
+                item={itemsById[itemId]}
+                photos={photoCounts[itemId] ?? 0}
+                onToggleDone={() => onToggleDone(itemId)}
+              />
             ))}
             {itemIds.length === 0 && (
               <li className="mx-1 my-1 rounded-xl border border-dashed border-stone-300/80 px-3 py-3 text-center text-xs text-stone-400 dark:border-stone-600/60 dark:text-stone-500">
@@ -248,7 +284,7 @@ function CategorySection({
 
 // ── Board ──────────────────────────────────────────────────────
 
-export default function BucketBoard({ initialCategories, initialItems, photoCounts, previewMode }: Props) {
+export default function BucketBoard({ initialCategories, initialItems, photoCounts, previewMode, currentUserId }: Props) {
   const router = useRouter()
   const supabase = useMemo(() => createClient(), [])
 
@@ -332,6 +368,28 @@ export default function BucketBoard({ initialCategories, initialItems, photoCoun
     }
   }
 
+  async function toggleDone(id: string) {
+    const before = itemsById[id]
+    if (!before) return
+    const done = !before.done
+    const changes = {
+      done,
+      done_at: done ? new Date().toISOString() : null,
+      done_by: done ? currentUserId : null,
+    }
+    // Update the screen right away; undo if the save fails.
+    setItemsById(prev => ({ ...prev, [id]: { ...prev[id], ...changes } }))
+    if (previewMode) return
+    const { error } = await supabase
+      .from('bucket_items')
+      .update({ ...changes, updated_at: new Date().toISOString() })
+      .eq('id', id)
+    if (error) {
+      setItemsById(prev => ({ ...prev, [id]: before }))
+      alert(`Couldn't save that: ${error.message}`)
+    }
+  }
+
   async function addCategory() {
     if (previewMode) return alert('Categories can be added once the bucket list is set up in Supabase.')
     const name = prompt('New category name')?.trim()
@@ -399,9 +457,24 @@ export default function BucketBoard({ initialCategories, initialItems, photoCoun
 
   const ordered = [...categories].sort((a, b) => a.position - b.position)
   const activeItem = activeId ? itemsById[activeId] : null
+  const allItems = Object.values(itemsById)
+  const doneCount = allItems.filter(i => i.done).length
+  const pct = allItems.length ? Math.round((doneCount / allItems.length) * 100) : 0
 
   return (
     <div>
+      <div className="ak-card mb-6 p-4">
+        <div className="mb-2 flex items-baseline justify-between text-sm">
+          <span className="font-semibold text-stone-950 dark:text-stone-100">
+            {doneCount} of {allItems.length} done
+          </span>
+          <span className="tabular-nums text-stone-500 dark:text-stone-400">{pct}%</span>
+        </div>
+        <div className="h-2 overflow-hidden rounded-full bg-stone-200/80 dark:bg-stone-700/60">
+          <div className="h-full rounded-full bg-teal-600 transition-all duration-300 dark:bg-teal-500" style={{ width: `${pct}%` }} />
+        </div>
+      </div>
+
       <DndContext
         id="bucket-board"
         sensors={sensors}
@@ -424,6 +497,7 @@ export default function BucketBoard({ initialCategories, initialItems, photoCoun
               onToggle={() => toggle(cat.id)}
               onRename={() => renameCategory(cat)}
               onDelete={() => deleteCategory(cat)}
+              onToggleDone={toggleDone}
             />
           ))}
 
@@ -443,6 +517,7 @@ export default function BucketBoard({ initialCategories, initialItems, photoCoun
             photoCounts={photoCounts}
             collapsed={collapsed.has(UNSORTED)}
             onToggle={() => toggle(UNSORTED)}
+            onToggleDone={toggleDone}
           />
         </div>
 

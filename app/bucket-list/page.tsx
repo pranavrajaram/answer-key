@@ -36,9 +36,6 @@ export default async function BucketListPage() {
   const photoCounts: Record<string, number> = {}
   for (const p of photos.data ?? []) photoCounts[p.item_id] = (photoCounts[p.item_id] ?? 0) + 1
 
-  const done = allItems.filter(i => i.done).length
-  const pct = allItems.length ? Math.round((done / allItems.length) * 100) : 0
-
   return (
     <div className="ak-page">
       <Navbar profile={profile} />
@@ -49,21 +46,9 @@ export default async function BucketListPage() {
           <p className="mt-1 text-sm text-stone-500 dark:text-stone-400">Everything we&apos;re doing before we graduate</p>
         </div>
 
-        <div className="ak-card mb-6 p-4">
-          <div className="mb-2 flex items-baseline justify-between text-sm">
-            <span className="font-semibold text-stone-950 dark:text-stone-100">
-              {done} of {allItems.length} done
-            </span>
-            <span className="tabular-nums text-stone-500 dark:text-stone-400">{pct}%</span>
-          </div>
-          <div className="h-2 overflow-hidden rounded-full bg-stone-200/80 dark:bg-stone-700/60">
-            <div className="h-full rounded-full bg-teal-600 transition-all dark:bg-teal-500" style={{ width: `${pct}%` }} />
-          </div>
-        </div>
-
         {previewMode && (
           <div className="mb-6 rounded-2xl border border-amber-300/70 bg-amber-50/70 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-            Preview: you can try dragging items around, but nothing is saved until the bucket list tables are set up in Supabase.
+            Preview: you can try checking items off and dragging them around, but nothing is saved until the bucket list tables are set up in Supabase.
           </div>
         )}
 
@@ -72,6 +57,7 @@ export default async function BucketListPage() {
           initialItems={allItems}
           photoCounts={photoCounts}
           previewMode={previewMode}
+          currentUserId={user.id}
         />
       </main>
     </div>
