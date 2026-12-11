@@ -161,7 +161,7 @@ export default async function HoopsPage() {
                         {' · '}
                         winners had a {Math.round((aWon ? expectedA : 1 - expectedA) * 100)}% chance
                       </span>
-                      {game.created_by === user.id && <HoopsDeleteGameButton gameId={game.id} />}
+                      {!previewMode && <HoopsDeleteGameButton gameId={game.id} />}
                     </div>
                     <div className="space-y-1">
                       {team(game.team_a, game.score_a, aWon, deltaA)}

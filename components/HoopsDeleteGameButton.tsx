@@ -11,9 +11,10 @@ export default function HoopsDeleteGameButton({ gameId }: { gameId: string }) {
   async function handleDelete() {
     if (!confirm('Delete this game? Everyone’s ratings will be recalculated without it.')) return
     setBusy(true)
-    const { error } = await createClient().from('hoops_games').delete().eq('id', gameId)
+    const { data, error } = await createClient().from('hoops_games').delete().eq('id', gameId).select('id')
     setBusy(false)
     if (error) alert(error.message)
+    else if (!data?.length) alert('That game couldn’t be deleted. The database may need the latest supabase/hoops.sql.')
     else router.refresh()
   }
 

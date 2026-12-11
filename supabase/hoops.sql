@@ -33,5 +33,6 @@ create policy "Authenticated users can log hoops games"
   on public.hoops_games for insert with check (auth.uid() = created_by);
 
 drop policy if exists "Users can delete hoops games they logged" on public.hoops_games;
-create policy "Users can delete hoops games they logged"
-  on public.hoops_games for delete using (auth.uid() = created_by);
+drop policy if exists "Signed-in users can delete hoops games" on public.hoops_games;
+create policy "Signed-in users can delete hoops games"
+  on public.hoops_games for delete to authenticated using (true);

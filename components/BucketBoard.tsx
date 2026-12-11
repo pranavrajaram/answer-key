@@ -37,10 +37,15 @@ interface Props {
   currentUserId: string
 }
 
+/** Keep each category's order, but with checked-off items sunk to the bottom. */
+function doneLast(ids: string[], byId: Record<string, BucketItem>): string[] {
+  return [...ids.filter(id => !byId[id]?.done), ...ids.filter(id => byId[id]?.done)]
+}
+
 function buildContainers(categories: BucketCategory[], items: BucketItem[]): Containers {
   const out: Containers = { [UNSORTED]: [] }
   for (const c of categories) out[c.id] = []
-  const sorted = [...items].sort((a, b) => a.position - b.position)
+  const sorted = [...items].sort((a, b) => Number(a.done) - Number(b.done) || a.position - b.position)
   for (const item of sorted) {
     const key = item.category_id && out[item.category_id] ? item.category_id : UNSORTED
     out[key].push(item.id)
@@ -345,8 +350,12 @@ export default function BucketBoard({ initialCategories, initialItems, photoCoun
       }
     }
 
-    // Save the new order of every category this drag touched.
+    // Checked-off items always stay at the bottom of their category.
     const touched = new Set([activeKey, startContainer ?? activeKey])
+    for (const key of touched) next = { ...next, [key]: doneLast(next[key], itemsById) }
+    setContainers(next)
+
+    // Save the new order of every category this drag touched.
     const updates: { id: string; category_id: string | null; position: number }[] = []
     for (const key of touched) {
       next[key].forEach((itemId, position) => {
@@ -377,16 +386,43 @@ export default function BucketBoard({ initialCategories, initialItems, photoCoun
       done_at: done ? new Date().toISOString() : null,
       done_by: done ? currentUserId : null,
     }
+    const key = findContainer(id)
+    if (!key) return
+
+    // Checked off → bottom of its category. Unchecked → bottom of the
+    // not-done items, just above the checked-off ones.
+    const nextById = { ...itemsById, [id]: { ...before, ...changes } }
+    const rest = containers[key].filter(i => i !== id)
+    const order = doneLast(done ? [...rest, id] : [id, ...rest], nextById)
+    if (!done) {
+      const undone = order.filter(i => !nextById[i].done && i !== id)
+      order.splice(0, order.length, ...undone, id, ...order.filter(i => nextById[i].done))
+    }
+    order.forEach((itemId, position) => {
+      nextById[itemId] = { ...nextById[itemId], position }
+    })
+
     // Update the screen right away; undo if the save fails.
-    setItemsById(prev => ({ ...prev, [id]: { ...prev[id], ...changes } }))
+    const prevContainers = containers
+    const prevById = itemsById
+    setItemsById(nextById)
+    setContainers({ ...containers, [key]: order })
     if (previewMode) return
-    const { error } = await supabase
-      .from('bucket_items')
-      .update({ ...changes, updated_at: new Date().toISOString() })
-      .eq('id', id)
-    if (error) {
-      setItemsById(prev => ({ ...prev, [id]: before }))
-      alert(`Couldn't save that: ${error.message}`)
+
+    const [{ error }, { error: orderError }] = await Promise.all([
+      supabase.from('bucket_items').update({ ...changes, updated_at: new Date().toISOString() }).eq('id', id),
+      supabase.rpc('bucket_move_items', {
+        updates: order.map((itemId, position) => ({
+          id: itemId,
+          category_id: key === UNSORTED ? null : key,
+          position,
+        })),
+      }),
+    ])
+    if (error || orderError) {
+      setItemsById(prevById)
+      setContainers(prevContainers)
+      alert(`Couldn't save that: ${(error ?? orderError)!.message}`)
     }
   }
 
