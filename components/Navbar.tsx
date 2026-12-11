@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { Profile } from '@/lib/types'
 import ThemeSwitcher from '@/components/ThemeSwitcher'
+import SectionNav from '@/components/SectionNav'
 
 interface NavbarProps {
   profile: Profile | null
@@ -51,6 +52,7 @@ export default function Navbar({ profile }: NavbarProps) {
           )}
         </div>
       </div>
+      <SectionNav />
     </header>
   )
 }

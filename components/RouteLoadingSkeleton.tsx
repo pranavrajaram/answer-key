@@ -1,3 +1,5 @@
+import SectionNav from '@/components/SectionNav'
+
 type ActiveTab = 'markets' | 'stocks' | 'activity' | 'stats'
 
 interface RouteLoadingSkeletonProps {
@@ -29,6 +31,7 @@ function HeaderSkeleton() {
           <SkeletonLine className="hidden h-4 w-20 sm:block" />
         </div>
       </div>
+      <SectionNav />
     </header>
   )
 }
