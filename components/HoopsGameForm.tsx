@@ -13,7 +13,7 @@ function todayLocal(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
-export default function HoopsGameForm({ currentUserId }: { currentUserId: string }) {
+export default function HoopsGameForm({ currentUserId, disabled = false }: { currentUserId: string; disabled?: boolean }) {
   const router = useRouter()
   const supabase = createClient()
 
@@ -30,7 +30,7 @@ export default function HoopsGameForm({ currentUserId }: { currentUserId: string
   const a = Number(scoreA)
   const b = Number(scoreB)
   const scoresValid = scoreA !== '' && scoreB !== '' && Number.isInteger(a) && Number.isInteger(b) && a >= 0 && b >= 0 && a !== b
-  const canSubmit = teamA.length > 0 && teamB.length > 0 && scoresValid && !loading
+  const canSubmit = !disabled && teamA.length > 0 && teamB.length > 0 && scoresValid && !loading
 
   function toggle(player: string, side: 'a' | 'b') {
     setSaved(false)
@@ -133,7 +133,7 @@ export default function HoopsGameForm({ currentUserId }: { currentUserId: string
           />
         </label>
         <button type="submit" disabled={!canSubmit} className="ak-button-primary">
-          {loading ? 'Saving…' : 'Save game'}
+          {disabled ? 'Saving paused' : loading ? 'Saving…' : 'Save game'}
         </button>
       </div>
 

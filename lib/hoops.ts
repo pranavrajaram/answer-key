@@ -15,6 +15,19 @@ export interface HoopsGame {
   created_at: string
 }
 
+// Shown until the hoops_games table exists in Supabase, so the page can be
+// previewed. Once the table is set up, games come from the database instead.
+const seed = (n: number, team_a: string[], team_b: string[], score_a: number, score_b: number): HoopsGame => {
+  const at = new Date(Date.UTC(2026, 11, 1, 0, n)).toISOString()
+  return { id: `preview-${n}`, team_a, team_b, score_a, score_b, played_at: at, created_by: null, created_at: at }
+}
+export const PREVIEW_GAMES: HoopsGame[] = [
+  seed(1, ['Zubin', 'Alex'], ['Abhinav', 'Pranav'], 11, 6),
+  seed(2, ['Zubin', 'Pranav'], ['Alex', 'Abhinav'], 11, 3),
+  seed(3, ['Zubin', 'Abhinav'], ['Alex', 'Pranav'], 11, 7),
+  seed(4, ['Zubin', 'Alex'], ['Abhinav', 'Pranav'], 11, 9),
+]
+
 // ── Elo ───────────────────────────────────────────────────────
 // Team Elo: a team's rating is the average of its players' ratings, and
 // every player on a team gets the same rating change.

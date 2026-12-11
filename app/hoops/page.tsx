@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
-import { computeRatings, ELO_K, ELO_START, RAPM_LAMBDA, type HoopsGame } from '@/lib/hoops'
+import { computeRatings, ELO_K, ELO_START, PREVIEW_GAMES, RAPM_LAMBDA, type HoopsGame } from '@/lib/hoops'
 import Navbar from '@/components/Navbar'
 import HoopsGameForm from '@/components/HoopsGameForm'
 import HoopsDeleteGameButton from '@/components/HoopsDeleteGameButton'
@@ -54,7 +54,10 @@ export default async function HoopsPage() {
     supabase.from('hoops_games').select('*'),
   ])
 
-  const games = (gameRows ?? []) as HoopsGame[]
+  // Until the hoops_games table is set up in Supabase, show the built-in
+  // games so the page can be previewed; saving is paused in that mode.
+  const previewMode = Boolean(gamesError)
+  const games = previewMode ? PREVIEW_GAMES : ((gameRows ?? []) as HoopsGame[])
   const { players, results } = computeRatings(games)
   const log = [...results].reverse()
 
@@ -70,10 +73,9 @@ export default async function HoopsPage() {
           </p>
         </div>
 
-        {gamesError && (
-          <div className="ak-card mb-6 border-amber-300 p-4 text-sm text-amber-800 dark:text-amber-300">
-            Couldn&apos;t load games. If this is the first time, run <code className="font-mono">supabase/hoops.sql</code> in
-            the Supabase SQL Editor. ({gamesError.message})
+        {previewMode && (
+          <div className="mb-6 rounded-2xl border border-amber-300/70 bg-amber-50/70 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+            Preview: showing the first four games. Saving new games turns on once the games table is set up in Supabase.
           </div>
         )}
 
@@ -126,7 +128,7 @@ export default async function HoopsPage() {
         </section>
 
         <section className="mb-8">
-          <HoopsGameForm currentUserId={user.id} />
+          <HoopsGameForm currentUserId={user.id} disabled={previewMode} />
         </section>
 
         <section className="mb-8">
@@ -154,8 +156,8 @@ export default async function HoopsPage() {
                   <div key={game.id} className="px-4 py-3 text-sm">
                     <div className="mb-1.5 flex items-center justify-between text-xs text-stone-400 dark:text-stone-500">
                       <span>
-                        Game {results.length - i} ·{' '}
-                        {new Date(game.played_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                        Game {results.length - i}
+                        {!previewMode && ` · ${new Date(game.played_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`}
                         {' · '}
                         winners had a {Math.round((aWon ? expectedA : 1 - expectedA) * 100)}% chance
                       </span>
