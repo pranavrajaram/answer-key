@@ -6,10 +6,10 @@ import { usePathname } from 'next/navigation'
 // Top-level sections of the site. "Answer Key" holds the original
 // Markets / Stocks / Activity / Stats tabs; everything else gets its own page.
 const sections: { label: string; href: string | null; match: (path: string) => boolean }[] = [
-  { label: 'Answer Key', href: '/', match: path => !path.startsWith('/hoops') && !path.startsWith('/bucket-list') },
+  { label: 'Answer Key', href: '/', match: path => !['/hoops', '/bucket-list', '/senior-trip'].some(p => path.startsWith(p)) },
   { label: 'Hoops', href: '/hoops', match: path => path.startsWith('/hoops') },
   { label: 'Bucket List', href: '/bucket-list', match: path => path.startsWith('/bucket-list') },
-  { label: 'Senior Trip', href: null, match: () => false },
+  { label: 'Senior Trip', href: '/senior-trip', match: path => path.startsWith('/senior-trip') },
 ]
 
 export default function SectionNav() {

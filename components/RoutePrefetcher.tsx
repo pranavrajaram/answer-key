@@ -3,7 +3,7 @@
 import { useEffect, useMemo } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 
-const CORE_ROUTES = ['/', '/activity', '/stats', '/markets/new', '/hoops', '/bucket-list']
+const CORE_ROUTES = ['/', '/activity', '/stats', '/markets/new', '/hoops', '/bucket-list', '/senior-trip']
 const EMPTY_HREFS: string[] = []
 
 type NavigatorWithConnection = Navigator & {
