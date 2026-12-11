@@ -35,14 +35,3 @@ create policy "Authenticated users can log hoops games"
 drop policy if exists "Users can delete hoops games they logged" on public.hoops_games;
 create policy "Users can delete hoops games they logged"
   on public.hoops_games for delete using (auth.uid() = created_by);
-
--- ── The first four games, in the order they were played ──────
--- Only inserted if the table is empty, so re-running is safe.
-insert into public.hoops_games (team_a, team_b, score_a, score_b, played_at)
-select * from (values
-  (array['Zubin','Alex'],    array['Abhinav','Pranav'], 11, 6, now() - interval '4 minutes'),
-  (array['Zubin','Pranav'],  array['Alex','Abhinav'],   11, 3, now() - interval '3 minutes'),
-  (array['Zubin','Abhinav'], array['Alex','Pranav'],    11, 7, now() - interval '2 minutes'),
-  (array['Zubin','Alex'],    array['Abhinav','Pranav'], 11, 9, now() - interval '1 minute')
-) as seed(team_a, team_b, score_a, score_b, played_at)
-where not exists (select 1 from public.hoops_games);
