@@ -1,0 +1,8 @@
+// Copy to Local.xcconfig (not committed) and fill in.
+DEVELOPMENT_TEAM = YOURTEAMID
+BUNDLE_ID = com.example.answerkey
+// Same values as NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.
+// Keep the $() in the URL: xcconfig treats a plain // as a comment.
+SUPABASE_URL = https:/$()/your-project.supabase.co
+SUPABASE_ANON_KEY = your-anon-key
+SITE_URL = https:/$()/traphouseanswerkey.vercel.app
