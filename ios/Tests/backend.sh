@@ -13,6 +13,7 @@ mkdir -p "$work/supabase/migrations" "$work/supabase/templates"
 [ -f "$work/supabase/config.jsonc" ] || supabase init --yes >&2 </dev/null
 cp "$repo/supabase/schema.sql" "$work/supabase/migrations/20260101000001_schema.sql"
 cp "$repo/supabase/addons.sql" "$work/supabase/migrations/20260101000002_addons.sql"
+cp "$repo/supabase/stocks.sql" "$work/supabase/migrations/20260101000003_stocks.sql"
 # The same email the live project sends, including to confirm new players. See SETUP.md.
 cp "$repo/supabase/sign-in-email.html" "$work/supabase/templates/code.html"
 node - "$work/supabase/config.jsonc" <<'JS'

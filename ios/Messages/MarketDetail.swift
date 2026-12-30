@@ -33,7 +33,7 @@ struct MarketDetail: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let market {
-                Button("Send to chat", systemImage: "arrow.up.circle.fill") { drawer.post(market) }
+                Button("Send to chat", systemImage: "arrow.up.circle.fill") { drawer.post(market.card) }
             }
         }
         .refreshable { await load() }

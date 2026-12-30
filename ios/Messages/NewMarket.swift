@@ -58,7 +58,7 @@ struct NewMarket: View {
     private var cleanQuestion: String { question.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var cleanOptions: [String] { options.map { $0.label.trimmingCharacters(in: .whitespacesAndNewlines) } }
 
-    private var percents: [Int] { options.map { Market.percent(typed: $0.percent) } }
+    private var percents: [Int] { options.map { Market.typedPercent($0.percent) } }
     private var total: Int { percents.reduce(0, +) }
 
     private func equalize() {
@@ -76,7 +76,7 @@ struct NewMarket: View {
             do {
                 let market = try await Backend.createMarket(question: cleanQuestion, options: cleanOptions, percents: percents, closesAt: closesAt)
                 drawer.path = [.market(market.id)]
-                drawer.post(market)
+                drawer.post(market.card)
             } catch {
                 drawer.failure = error.localizedDescription
             }
