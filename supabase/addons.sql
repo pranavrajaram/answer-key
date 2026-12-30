@@ -198,6 +198,11 @@ begin
 end;
 $$;
 
+-- Sales are written only by sell_position.
+revoke insert, update, delete, truncate on public.sells from anon, authenticated;
+
+revoke execute on function public.delete_market(uuid) from public, anon;
+revoke execute on function public.sell_position(uuid, text, integer) from public, anon;
 grant execute on function public.delete_market(uuid) to authenticated;
 grant execute on function public.sell_position(uuid, text, integer) to authenticated;
 grant execute on function public.lmsr_cost(float8[], float8) to authenticated;

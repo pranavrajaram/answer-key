@@ -1,7 +1,8 @@
 import { redirect, notFound } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
-import { Bet } from '@/lib/types'
+import { Bet, Sell } from '@/lib/types'
+import { holdings, pot } from '@/lib/settlement'
 import Navbar from '@/components/Navbar'
 import ProbabilityBar from '@/components/ProbabilityBar'
 import Countdown from '@/components/Countdown'
@@ -30,7 +31,7 @@ export default async function MarketPage({ params }: PageProps) {
       supabase.from('markets').select('*, profiles(username)').eq('id', id).single(),
       supabase.from('profiles').select('*').eq('id', user.id).single(),
       supabase.from('bets').select('*, profiles(username)').eq('market_id', id).order('created_at', { ascending: false }),
-      supabase.from('sells').select('*').eq('market_id', id).eq('user_id', user.id),
+      supabase.from('sells').select('*').eq('market_id', id),
       supabase.from('comments').select('*, profiles(username)').eq('market_id', id).order('created_at', { ascending: false }),
     ])
 
@@ -43,22 +44,18 @@ export default async function MarketPage({ params }: PageProps) {
   // Compute user's net position per option
   const myBets = (bets ?? []).filter((b: Bet) => b.user_id === user.id)
   const positions = market.options.map((opt: string) => {
-    const bought = myBets.filter((b: Bet) => b.option === opt).reduce((s: number, b: Bet) => s + b.amount, 0)
-    const sold = (sells ?? []).filter((s: { option: string }) => s.option === opt).reduce((sum: number, s: { shares: number }) => sum + s.shares, 0)
-    return { option: opt, net: bought - sold }
+    const mySells = (sells ?? []).filter((s: Sell) => s.user_id === user.id)
+    return { option: opt, net: holdings(myBets, mySells, opt)[0]?.shares ?? 0 }
   })
   const hasPositions = positions.some((p: { option: string; net: number }) => p.net > 0)
 
   const myTotalBet = myBets.reduce((s: number, b: Bet) => s + b.amount, 0)
 
-  const betsByOption: Record<string, Bet[]> = {}
-  if (bets) {
-    for (const bet of bets) {
-      if (!betsByOption[bet.option]) betsByOption[bet.option] = []
-      betsByOption[bet.option].push(bet)
-    }
-  }
-  const totalPot = (bets ?? []).reduce((s: number, b: Bet) => s + b.amount, 0)
+  const totalPot = pot(bets ?? [], sells ?? [])
+
+  // What was really paid, not a recalculation: older markets settled under other rules.
+  const { data: paid } = isResolved ? await supabase.rpc('market_payouts', { p_market_id: id }) : { data: null }
+  const winners: { user_id: string; username: string; payout: number }[] = paid ?? []
 
   return (
     <div className="ak-page">
@@ -117,8 +114,7 @@ export default async function MarketPage({ params }: PageProps) {
                 <h2 className="mb-4 font-semibold text-stone-900 dark:text-stone-100">Resolution</h2>
                 <div className="space-y-3">
                   {market.options.map((opt: string) => {
-                    const optBets = betsByOption[opt] ?? []
-                    const optTotal = optBets.reduce((s: number, b: Bet) => s + b.amount, 0)
+                    const optTotal = holdings(bets ?? [], sells ?? [], opt).reduce((s, h) => s + h.shares, 0)
                     const isWinner = opt === market.resolved_option
 
                     return (
@@ -136,21 +132,20 @@ export default async function MarketPage({ params }: PageProps) {
                           >
                             {opt} {isWinner && '✓'}
                           </span>
-                          <span className="text-xs text-stone-500 dark:text-stone-500">{optTotal} pts</span>
+                          <span className="text-xs text-stone-500 dark:text-stone-500">{optTotal} shares</span>
                         </div>
-                        {isWinner && optBets.length > 0 && (
+                        {isWinner && (winners.length > 0 ? (
                           <div className="space-y-1">
-                            {optBets.map((b: Bet) => {
-                              const payout = optTotal > 0 ? Math.round((b.amount / optTotal) * totalPot) : 0
-                              return (
-                                <div key={b.id} className="flex justify-between text-xs text-teal-700 dark:text-teal-400">
-                                  <span>{b.profiles?.username ?? 'unknown'}</span>
-                                  <span className="font-medium">+{payout} pts</span>
-                                </div>
-                              )
-                            })}
+                            {winners.map(p => (
+                              <div key={p.user_id} className="flex justify-between text-xs text-teal-700 dark:text-teal-400">
+                                <span>{p.username}</span>
+                                <span className="font-medium">+{p.payout} pts</span>
+                              </div>
+                            ))}
                           </div>
-                        )}
+                        ) : (
+                          <p className="text-xs text-teal-700 dark:text-teal-400">Nobody got paid.</p>
+                        ))}
                       </div>
                     )
                   })}
@@ -198,7 +193,7 @@ export default async function MarketPage({ params }: PageProps) {
           {/* Right: actions sidebar */}
           <div className="space-y-4 xl:col-span-1">
             {isOpen && profile && (
-              <BetPanel market={market} profile={profile} />
+              <BetPanel market={market} profile={profile} bets={bets ?? []} sells={sells ?? []} />
             )}
 
             {isOpen && hasPositions && (

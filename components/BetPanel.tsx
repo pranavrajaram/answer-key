@@ -3,16 +3,19 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import { Market, Profile } from '@/lib/types'
+import { Bet, Market, Profile, Sell } from '@/lib/types'
 import { lmsrProb, newQValues, formatProbability } from '@/lib/lmsr'
+import { estimatePayout } from '@/lib/settlement'
 import ProbabilityBar from './ProbabilityBar'
 
 interface BetPanelProps {
   market: Market
   profile: Profile
+  bets: Bet[]
+  sells: Sell[]
 }
 
-export default function BetPanel({ market, profile }: BetPanelProps) {
+export default function BetPanel({ market, profile, bets, sells }: BetPanelProps) {
   const router = useRouter()
   const supabase = createClient()
 
@@ -39,9 +42,10 @@ export default function BetPanel({ market, profile }: BetPanelProps) {
       ? lmsrProb(hypotheticalQ, selectedIndex, market.b)
       : null
 
-  // Payout estimate locked to the pre-purchase probability (the price shown when you decide to buy)
   const estimatedPayout =
-    currentProb !== null ? Math.round(amount / currentProb) : null
+    selectedOption !== null
+      ? estimatePayout(bets, sells, { user_id: profile.id, option: selectedOption, amount })
+      : null
 
   const isClosed = new Date(market.closes_at) <= new Date()
 
@@ -55,13 +59,10 @@ export default function BetPanel({ market, profile }: BetPanelProps) {
     setLoading(true)
     setError(null)
 
-    const updatedQ = newQValues(market.q_values, selectedIndex, amount)
-
     const { error: err } = await supabase.rpc('place_bet', {
       p_market_id: market.id,
       p_option: selectedOption,
       p_amount: amount,
-      p_new_q_values: updatedQ,
     })
 
     if (err) {
@@ -153,9 +154,12 @@ export default function BetPanel({ market, profile }: BetPanelProps) {
               {formatProbability(currentProb!)} → {formatProbability(newProb!)}
             </span>
             <span className="font-medium text-stone-700 dark:text-stone-200">
-              Est. payout: ~{estimatedPayout} pts
+              Est. payout: {estimatedPayout} pts
             </span>
           </div>
+          <p className="text-xs text-stone-400 dark:text-stone-500">
+            Your total if {selectedOption} wins and nobody else bets or sells.
+          </p>
         </div>
       )}
 

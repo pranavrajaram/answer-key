@@ -10,6 +10,11 @@
 alter table public.profiles
   add column if not exists is_admin boolean not null default false;
 
+drop policy if exists "Users can insert their own profile" on public.profiles;
+create policy "Users can insert their own profile"
+  on public.profiles for insert
+  with check (auth.uid() = id and points_balance = 1000 and not is_admin);
+
 -- ── Tables ───────────────────────────────────────────────────
 
 create table if not exists public.stocks (
@@ -362,6 +367,12 @@ end $$;
 
 grant execute on function public.stock_buy_cost(float8, float8, integer, integer) to authenticated;
 grant execute on function public.stock_sell_proceeds(float8, float8, integer, integer) to authenticated;
+-- _apply_stock_event pays dividends without any checks, so only confirm_event may call it.
+revoke execute on function public._apply_stock_event(uuid) from public, anon, authenticated;
+revoke execute on function public.buy_stock(uuid, integer) from public, anon;
+revoke execute on function public.sell_stock(uuid, integer) from public, anon;
+revoke execute on function public.propose_event(uuid, text, text, float8, integer) from public, anon;
+revoke execute on function public.confirm_event(uuid, integer) from public, anon;
 grant execute on function public.buy_stock(uuid, integer) to authenticated;
 grant execute on function public.sell_stock(uuid, integer) to authenticated;
 grant execute on function public.propose_event(uuid, text, text, float8, integer) to authenticated;

@@ -1,14 +1,19 @@
 'use client'
 
-import { useState } from 'react'
+import { use, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import ThemeSwitcher from '@/components/ThemeSwitcher'
+import { signIn } from './actions'
 
-export default function LoginPage() {
+export default function LoginPage({ searchParams }: { searchParams: Promise<{ link?: string }> }) {
+  const linkFailed = use(searchParams).link === 'failed'
   const [email, setEmail] = useState('')
+  const [code, setCode] = useState('')
   const [sent, setSent] = useState(false)
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(
+    linkFailed ? 'That link has expired or was already used. Ask for a new one.' : null
+  )
   const supabase = createClient()
 
   async function handleSubmit(e: React.FormEvent) {
@@ -16,17 +21,14 @@ export default function LoginPage() {
     setLoading(true)
     setError(null)
 
-    const { error } = await supabase.auth.signInWithOtp({
-      email,
-      options: {
-        emailRedirectTo: `${window.location.origin}/auth/callback`,
-      },
-    })
-
-    if (error) {
-      setError(error.message)
+    if (sent) {
+      // Redirects on success, so a result always means it failed.
+      const result = await signIn(email, code.trim())
+      setError(result?.error ?? null)
     } else {
-      setSent(true)
+      const { error } = await supabase.auth.signInWithOtp({ email })
+      if (error) setError(error.message)
+      else setSent(true)
     }
     setLoading(false)
   }
@@ -42,23 +44,38 @@ export default function LoginPage() {
           <p className="mt-2 text-sm text-stone-500 dark:text-stone-400">A quiet prediction market for friends.</p>
         </div>
 
-        {sent ? (
-          <div className="rounded-2xl border border-teal-200 bg-teal-50/85 p-6 text-center dark:border-teal-700/50 dark:bg-teal-950/35">
-            <div className="mb-2 text-2xl" aria-hidden="true">✉️</div>
-            <p className="font-medium text-teal-900 dark:text-teal-200">Check your email</p>
-            <p className="mt-1 text-sm text-teal-700 dark:text-teal-300">
-              We sent a magic link to <strong>{email}</strong>
-            </p>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="ak-card p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="ak-card space-y-4 p-6">
+          {sent ? (
+            <div>
+              <label htmlFor="code" className="mb-1 block text-sm font-semibold text-stone-700 dark:text-stone-300">
+                Check your email
+              </label>
+              <p className="mb-3 text-sm text-stone-500 dark:text-stone-400">
+                Tap the link we sent to <strong>{email}</strong>, or type the code from it here. If you don&apos;t see it, check your spam folder.
+              </p>
+              <input
+                key="code"
+                id="code"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                value={code}
+                onChange={e => setCode(e.target.value)}
+                required
+                autoFocus
+                className="ak-field tabular-nums"
+              />
+            </div>
+          ) : (
             <div>
               <label htmlFor="email" className="mb-1 block text-sm font-semibold text-stone-700 dark:text-stone-300">
                 Email address
               </label>
               <input
+                key="email"
                 id="email"
                 type="email"
+                autoComplete="email"
                 value={email}
                 onChange={e => setEmail(e.target.value)}
                 placeholder="you@example.com"
@@ -66,20 +83,25 @@ export default function LoginPage() {
                 className="ak-field"
               />
             </div>
+          )}
 
-            {error && (
-              <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
-            )}
+          {error && (
+            <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
+          )}
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="ak-button-primary w-full"
-            >
-              {loading ? 'Sending…' : 'Send magic link'}
-            </button>
-          </form>
-        )}
+          <button type="submit" disabled={loading} className="ak-button-primary w-full">
+            {loading ? (sent ? 'Signing in…' : 'Sending…') : sent ? 'Sign in' : 'Email me a sign-in link'}
+          </button>
+
+          <button
+            type="button"
+            disabled={loading || !email}
+            onClick={() => { setSent(!sent); setCode(''); setError(null) }}
+            className="ak-link w-full text-center text-sm font-semibold"
+          >
+            {sent ? 'Use a different email' : 'I already have a code'}
+          </button>
+        </form>
       </div>
     </div>
   )
