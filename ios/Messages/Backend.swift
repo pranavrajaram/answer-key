@@ -21,7 +21,7 @@ enum Backend {
         + "profiles!stocks_profile_id_fkey(username), stock_holdings(user_id, shares, profiles(username)), "
         + "stock_trades(id, side, shares, cost, spot_after, created_at, profiles(username)), "
         + "stock_events(id, type, label, multiplier, dividend_per_share, status, created_at, "
-        + "profiles!stock_events_proposed_by_fkey(username), stock_event_confirmations(user_id, vote))"
+        + "profiles!stock_events_proposed_by_fkey(username), stock_event_confirmations(user_id, vote, profiles(username)))"
 
     private static func setting(_ key: String) -> String {
         Bundle.main.object(forInfoDictionaryKey: key) as! String
@@ -92,9 +92,10 @@ enum Backend {
 
     private struct StockOrder: Encodable { let p_stock_id: UUID, p_shares: Int }
 
-    static func logEvent(type: String, label: String, multiplier: Double, dividend: Int, on stock: UUID) async throws {
+    /// Returns the new event's id.
+    static func logEvent(type: String, label: String, multiplier: Double, dividend: Int, on stock: UUID) async throws -> UUID {
         struct Params: Encodable { let p_stock_id: UUID, p_type: String, p_label: String, p_multiplier: Double, p_dividend: Int }
-        try await client.rpc("propose_event", params: Params(p_stock_id: stock, p_type: type, p_label: label, p_multiplier: multiplier, p_dividend: dividend)).execute()
+        return try await client.rpc("propose_event", params: Params(p_stock_id: stock, p_type: type, p_label: label, p_multiplier: multiplier, p_dividend: dividend)).execute().value
     }
 
     /// 1 confirms the event, -1 disputes it.

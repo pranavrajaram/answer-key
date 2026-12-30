@@ -54,6 +54,18 @@ final class StockTests: XCTestCase {
         XCTAssertEqual(stock(out: 4, trades: [(12, 60), (11, 120)]).history.map(\.price), [10, 11, 12, 12])
     }
 
+    func testVotesAreCountedAndNamed() {
+        func event(_ status: LifeEvent.Status, _ votes: [(UUID, String, Int)]) -> LifeEvent {
+            LifeEvent(id: UUID(), type: "sick", label: "Got sick", multiplier: 0.5, dividend: 0, status: status, createdAt: .now, profiles: nil,
+                      votes: votes.map { .init(userId: $0.0, vote: $0.2, profiles: Player(username: $0.1)) })
+        }
+        XCTAssertEqual(event(.pending, [(friend, "bob", 1)]).tally, "1 of 2 confirmed")
+        XCTAssertEqual(event(.pending, [(friend, "bob", 1), (me, "al", -1)]).tally, "1 of 2 confirmed · 1 disputed")
+        XCTAssertEqual(event(.applied, [(friend, "bob", 1), (me, "al", 1)]).tally, "Confirmed by al and bob")
+        XCTAssertEqual(event(.pending, [(friend, "bob", 1)]).vote(of: me), nil)
+        XCTAssertEqual(stock(out: 4).price(after: event(.pending, [])), 7, "10 x 0.5 + 4 x 0.5")
+    }
+
     func testEffectsReadLikeTheWebsite() {
         XCTAssertEqual(LifeEvent.effect(multiplier: 1.15, dividend: 0), "+15%")
         XCTAssertEqual(LifeEvent.effect(multiplier: 0.7, dividend: 0), "−30%")

@@ -166,7 +166,7 @@ export default function EventProposeForm({ stockId, ticker }: EventProposeFormPr
         {loading ? 'Proposing…' : 'Propose event'}
       </button>
       <p className="text-center text-xs text-stone-400 dark:text-stone-500">
-        Events apply once 2 people confirm (or an admin).
+        Two confirmations apply an event, counting yours. Two disputes reject it.
       </p>
     </div>
   )

@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Logs something that happened to a friend. It counts as the first confirmation.
+/// Logs something that happened to a friend, then offers the card for the others to vote on.
+/// Logging counts as the first confirmation.
 struct NewLifeEvent: View {
     let stock: UUID
     let drawer: Drawer
@@ -68,8 +69,11 @@ struct NewLifeEvent: View {
         isSaving = true
         Task {
             do {
-                try await Backend.logEvent(type: preset?.id ?? "custom", label: label, multiplier: multiplier, dividend: payout, on: stock)
+                let id = try await Backend.logEvent(type: preset?.id ?? "custom", label: label, multiplier: multiplier, dividend: payout, on: stock)
+                // Leave first: if the card fails, logging again would make a second event.
                 drawer.path.removeLast()
+                let latest = try await Backend.stock(stock)
+                if let event = latest.events.first(where: { $0.id == id }) { drawer.post(latest.card(for: event)) }
             } catch {
                 drawer.failure = error.localizedDescription
             }

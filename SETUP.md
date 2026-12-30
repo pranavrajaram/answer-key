@@ -57,4 +57,4 @@ The app uses the Logarithmic Market Scoring Rule. Probabilities update continuou
 
 `ios/` holds an iMessage app for betting inside the group chat. See [ios/README.md](ios/README.md).
 Existing installations need `supabase/fix-settlement.sql`, `supabase/place-bet.sql` and
-`supabase/protect-points.sql`; that page lists the order.
+`supabase/protect-points.sql`, plus `supabase/reject-events.sql` for stocks; that page lists the order.

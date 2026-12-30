@@ -16,7 +16,7 @@ import SwiftUI
     func open(_ link: CardLink?) {
         switch link {
         case .market(let id, _): (tab, path) = (.markets, [.market(id)])
-        case .stock(let id): (tab, path) = (.stocks, [.stock(id)])
+        case .stock(let id), .event(_, let id): (tab, path) = (.stocks, [.stock(id)])
         case nil: break
         }
     }
@@ -44,6 +44,7 @@ struct DrawerView: View {
                     }
                 }
         }
+        .fittedToMac()
         .alert("That didn't work", isPresented: Binding(get: { drawer.failure != nil }, set: { if !$0 { drawer.failure = nil } })) {
             Button("OK") {}
         } message: { Text(drawer.failure ?? "") }
@@ -51,6 +52,29 @@ struct DrawerView: View {
             // Back from reading the email: carry on at the code.
             if drawer.path.isEmpty, SentCode.email != nil { drawer.show(.signIn) }
         }
+    }
+}
+
+extension View {
+    /// List rows have no room above and below them on a Mac.
+    @ViewBuilder func rowPaddingOnMac() -> some View {
+        #if targetEnvironment(macCatalyst)
+        padding(.vertical, 5)
+        #else
+        self
+        #endif
+    }
+
+    /// Messages on a Mac always gives the drawer 320 by 480 points, so phone spacing would waste most of it.
+    @ViewBuilder func fittedToMac() -> some View {
+        #if targetEnvironment(macCatalyst)
+        environment(\.defaultMinListRowHeight, 40)
+            .listSectionSpacing(8)
+            .contentMargins(.horizontal, 10, for: .scrollContent)
+            .contentMargins(.top, 6, for: .scrollContent)
+        #else
+        self
+        #endif
     }
 }
 
@@ -136,6 +160,7 @@ struct MarketList: View {
                             .buttonStyle(.borderless)
                             .font(.title2)
                     }
+                    .rowPaddingOnMac()
                 }
             }
         }

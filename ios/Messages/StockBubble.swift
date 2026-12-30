@@ -45,7 +45,8 @@ struct StockBubble: View {
                 sideButton(.sell, "Sell")
             }
 
-            footer.font(.footnote).frame(height: 36)
+            // The clear layer keeps this row's height while there is nothing in it yet.
+            ZStack { Color.clear; footer.font(.footnote) }.frame(height: 36)
         }
         .padding(EdgeInsets(top: 11, leading: 14, bottom: 14, trailing: 14))
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -90,7 +91,7 @@ struct StockBubble: View {
             HStack {
                 Text(isOffline ? "Can't refresh. The price may be old." : summary(of: stock)).foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 4)
-                Button("Details", action: openDrawer).fontWeight(.semibold).fixedSize()
+                Button("Details", action: openDrawer).buttonStyle(.borderless).fontWeight(.semibold).fixedSize()
             }
         }
     }

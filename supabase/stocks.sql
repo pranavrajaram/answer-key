@@ -283,8 +283,8 @@ end;
 $$;
 
 -- ── RPC: confirm_event ───────────────────────────────────────
--- Records a vote; applies the event once it has >= 2 confirmations
--- (counting the proposer) or when an admin confirms it.
+-- Records a vote. Two confirmations apply the event, counting whoever proposed it,
+-- and two disputes reject it, whichever comes first. An admin's vote decides it alone.
 
 create or replace function public.confirm_event(p_event_id uuid, p_vote integer)
 returns text
@@ -292,7 +292,7 @@ language plpgsql security definer
 as $$
 declare
   v_user_id uuid := auth.uid();
-  v_status text; v_confirms integer; v_is_admin boolean;
+  v_status text; v_confirms integer; v_disputes integer; v_is_admin boolean;
 begin
   select status into v_status from public.stock_events where id = p_event_id for update;
   if not found then raise exception 'Event not found'; end if;
@@ -304,12 +304,19 @@ begin
 
   select is_admin into v_is_admin from public.profiles where id = v_user_id;
 
-  select count(*) into v_confirms from public.stock_event_confirmations
-   where event_id = p_event_id and vote = 1;
+  select count(*) filter (where vote = 1), count(*) filter (where vote = -1)
+    into v_confirms, v_disputes
+    from public.stock_event_confirmations
+   where event_id = p_event_id;
 
-  if v_is_admin or v_confirms >= 2 then
+  if v_confirms >= 2 or (v_is_admin and p_vote > 0) then
     perform public._apply_stock_event(p_event_id);
     return 'applied';
+  end if;
+
+  if v_disputes >= 2 or (v_is_admin and p_vote < 0) then
+    update public.stock_events set status = 'rejected' where id = p_event_id;
+    return 'rejected';
   end if;
 
   return 'pending';

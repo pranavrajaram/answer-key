@@ -121,13 +121,48 @@ import XCTest
         log.tap()
         snapshot("s5-event")
         tap("Log")
-        XCTAssert(text(containing: "+15% · by alice · 1 of 2 confirmed").waitForExistence(timeout: 10))
+
+        // Logging offers a card, and the group votes on it in the chat.
+        sendStagedCard()
+        XCTAssert(text(containing: "12.5 → 14.0 pts").waitForExistence(timeout: 10), "10 x 1.15 + 5 x 0.5")
+        XCTAssert(messages.buttons["Confirmed"].exists, "logging counts as confirming")
+        XCTAssert(messages.staticTexts["1 of 2 confirmed"].exists)
         snapshot("s6-pending")
         try await friendCalls("confirm_event", ["p_event_id": try await pendingEvent(on: stock), "p_vote": 1])
-        XCTAssert(messages.buttons["Dispute"].waitForNonExistence(timeout: 10), "a confirmed event is no longer up for a vote")
-        for _ in 0..<4 where !text(containing: "14.0 pts").exists { messages.swipeDown() }
-        XCTAssert(text(containing: "14.0 pts").exists, "10 x 1.15 + 5 x 0.5")
+        XCTAssert(messages.staticTexts["Confirmed by alice and bob"].waitForExistence(timeout: 10), "a friend's vote shows up without touching anything")
+        XCTAssert(messages.staticTexts["now 14.0 pts"].exists)
         snapshot("s7-applied")
+    }
+
+    func testVotingOnAFriendsEvent() async throws {
+        let stock = try await stockID("CARO")
+        let event: [String: any Sendable] = ["p_stock_id": stock, "p_type": "arrested", "p_label": "Got arrested", "p_multiplier": 0.7, "p_dividend": 0]
+        try await friendCalls("propose_event", event)
+        openDrawer()
+        try await signIn(as: "alice")
+        tap("Stocks")
+        XCTAssert(messages.staticTexts["Needs your vote"].waitForExistence(timeout: 10))
+        snapshot("e1-waiting")
+
+        // Share it and dispute it in the bubble. A second dispute rejects it.
+        tap("Send event to chat")
+        sendStagedCard()
+        tap("Dispute")
+        XCTAssert(messages.staticTexts["1 of 2 confirmed · 1 disputed"].waitForExistence(timeout: 10))
+        snapshot("e2-disputed")
+        try await friendCalls("confirm_event", ["p_event_id": try await pendingEvent(on: stock), "p_vote": -1], as: "carol")
+        XCTAssert(messages.staticTexts["Disputed by alice and carol"].waitForExistence(timeout: 10))
+        XCTAssert(messages.staticTexts["now 10.0 pts"].exists, "a rejected event leaves the price alone")
+        snapshot("e3-rejected")
+
+        // Vote straight from the list.
+        try await friendCalls("propose_event", event)
+        openDrawer()
+        tap("Stocks")
+        tap("Confirm")
+        XCTAssert(messages.staticTexts["Needs your vote"].waitForNonExistence(timeout: 10))
+        XCTAssert(messages.staticTexts["7.0"].waitForExistence(timeout: 10), "confirmed twice, so the price fell")
+        snapshot("e4-voted")
     }
 
     // MARK: Messages
@@ -236,10 +271,10 @@ import XCTest
         return try XCTUnwrap(JSONDecoder().decode([Row].self, from: data).first).id
     }
 
-    /// Bob does something from his own phone.
-    private func friendCalls(_ function: String, _ params: [String: any Sendable]) async throws {
+    /// A friend does something from their own phone.
+    private func friendCalls(_ function: String, _ params: [String: any Sendable], as friend: String = "bob") async throws {
         struct Token: Decodable { let access_token: String }
-        let login = try await post("/auth/v1/token?grant_type=password", ["email": "bob@example.com", "password": "password"])
+        let login = try await post("/auth/v1/token?grant_type=password", ["email": "\(friend)@example.com", "password": "password"])
         let token = try JSONDecoder().decode(Token.self, from: login).access_token
         _ = try await post("/rest/v1/rpc/\(function)", params, token: token)
     }

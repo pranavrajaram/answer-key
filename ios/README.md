@@ -5,7 +5,8 @@ stays live: odds move as people bet, and you bet by tapping inside the bubble.
 The drawer lists markets, creates them, sells, settles and shows who bet what.
 
 Friends' stocks work the same way: send one as a live card, trade it in the bubble,
-and use the drawer for the price history, life events, holders and trades.
+and use the drawer for the price history, life events, holders and trades. Logging a
+life event offers a card for the group to confirm or dispute in the chat.
 
 It talks straight to the site's Supabase project as the signed-in player, so
 points, rules, markets and stocks are the same as on the website. There is no extra server.
@@ -18,7 +19,8 @@ In this order, so the website never stops working:
    `Code: {{ .Token }}` to both **Magic Link** and **Confirm signup**. Keep the
    links as they are for now.
 2. Run `supabase/fix-settlement.sql`, `supabase/place-bet.sql` and
-   `supabase/protect-points.sql` in the SQL editor.
+   `supabase/protect-points.sql` in the SQL editor, then `supabase/reject-events.sql`
+   if the project already has stocks.
 3. Deploy the matching site build. Right after, replace both emails with
    `supabase/sign-in-email.html`, as in section 4 of [SETUP.md](../SETUP.md). Until
    then, the old links don't sign anyone in, but the codes do.
@@ -55,7 +57,28 @@ TestFlight builds expire after 90 days, so upload a new one before then.
 Raise `CURRENT_PROJECT_VERSION` each time.
 
 People without the app see a static card with the question and odds.
-On a Mac the card opens the market on the website.
+On a Mac without the app the card opens the market on the website.
+
+## Run it on a Mac
+
+Cards are live in Messages on a Mac too. Build the `AnswerKeyMac` scheme for
+**My Mac (Mac Catalyst)** and copy `Answer Key.app` to an Applications folder.
+The app only carries the extension: it never needs opening and stays out of the Dock.
+
+Apple refuses this build in App Store Connect ("extension bundle … is not supported for
+this platform"), so TestFlight can't deliver it to a Mac.
+
+The Messages **+** menu on a Mac lists Apple's own apps only, so Answer Key can't
+appear there. Click **Details** on any card instead. That opens the drawer, where you
+sign in, browse and send cards. The Mac signs in separately from the phone.
+Messages fixes that drawer at 320 by 480 points for every app but Apple's own, so
+`fittedToMac` keeps it compact. A sheet can't grow past it, and links don't open from it.
+
+Messages remembers each card's size. After changing a card's height or width, resize the
+Messages window to have it measured again.
+
+The extension must keep device family 6 (the Mac idiom). Without it Messages refuses
+to load the extension, and every card turns into an empty bubble.
 
 ## Tests
 
