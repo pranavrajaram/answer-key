@@ -2,7 +2,7 @@ import { StockEventStatus } from '@/lib/types'
 import {
   emojiForEvent,
   multiplierLabel,
-  EVENT_CONFIRM_THRESHOLD,
+  EVENT_VOTES_NEEDED,
 } from '@/lib/stockEvents'
 import EventConfirmButton from './EventConfirmButton'
 
@@ -17,6 +17,7 @@ export interface FeedEvent {
   applied_at: string | null
   proposerName: string
   confirmCount: number
+  disputeCount: number
   myVote: number | null
 }
 
@@ -75,7 +76,8 @@ export default function EventFeed({ events }: { events: FeedEvent[] }) {
                   {isPending ? (
                     <>
                       <p className="mb-1 text-xs font-medium text-amber-700 dark:text-amber-300">
-                        {e.confirmCount}/{EVENT_CONFIRM_THRESHOLD} confirmed
+                        {e.confirmCount}/{EVENT_VOTES_NEEDED} confirmed
+                        {e.disputeCount > 0 && ` · ${e.disputeCount}/${EVENT_VOTES_NEEDED} disputed`}
                       </p>
                       <EventConfirmButton eventId={e.id} myVote={e.myVote} />
                     </>

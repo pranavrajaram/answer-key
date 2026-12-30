@@ -30,6 +30,7 @@ struct MarketBubble: View {
                     .font(.headline)
                     .lineLimit(2, reservesSpace: true)
                     .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true) // a Mac button would cut it to one line
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.plain)
@@ -50,7 +51,8 @@ struct MarketBubble: View {
                 ForEach(0..<optionCount, id: \.self) { _ in OddsRow(option: " ", odds: 0).redacted(reason: .placeholder) }
             }
 
-            footer.font(.footnote).frame(height: 36)
+            // The clear layer keeps this row's height while there is nothing in it yet.
+            ZStack { Color.clear; footer.font(.footnote) }.frame(height: 36)
         }
         .padding(EdgeInsets(top: 11, leading: 14, bottom: 14, trailing: 14))
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -78,7 +80,7 @@ struct MarketBubble: View {
             HStack {
                 Text(isOffline ? "Can't refresh. Odds may be old." : summary(of: market)).foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 4)
-                Button("Details", action: openDrawer).fontWeight(.semibold).fixedSize()
+                Button("Details", action: openDrawer).buttonStyle(.borderless).fontWeight(.semibold).fixedSize()
             }
         }
     }

@@ -42,7 +42,7 @@ struct MarketDetail: View {
 
     private func odds(_ market: Market) -> some View {
         Section {
-            Text(market.question).font(.title3.weight(.semibold))
+            Text(market.question).font(.title3.weight(.semibold)).rowPaddingOnMac()
             let preview = market.odds(adding: selected == nil ? 0 : amount ?? 0, to: selected)
             ForEach(Array(market.options.enumerated()), id: \.offset) { index, option in
                 Button { selected = selected == option ? nil : option } label: {
@@ -74,6 +74,7 @@ struct MarketDetail: View {
                     }
                     Button("Max") { amount = Market.largestBet(balance: account.balance) }.buttonStyle(.bordered).disabled(account.balance < 10)
                 }
+                .listRowSeparator(.hidden)
                 let stake = amount ?? 0
                 Button {
                     if let selected {

@@ -37,14 +37,15 @@ struct LifeEvent: Decodable, Identifiable, Hashable, Sendable {
     struct Vote: Decodable, Hashable, Sendable {
         let userId: UUID
         let vote: Int
+        let profiles: Player?
 
         enum CodingKeys: String, CodingKey {
-            case vote
+            case vote, profiles
             case userId = "user_id"
         }
     }
 
-    /// Votes needed to apply an event, counting whoever logged it. Same as confirm_event.
+    /// Confirmations that apply an event, counting whoever logged it, or disputes that reject it. Same as confirm_event.
     static let votesNeeded = 2
 
     let id: UUID
@@ -64,7 +65,21 @@ struct LifeEvent: Decodable, Identifiable, Hashable, Sendable {
         case votes = "stock_event_confirmations"
     }
 
-    var confirmations: Int { votes.count { $0.vote == 1 } }
+    var title: String { "\(LifeEventPreset.emoji(for: type)) \(label)" }
+
+    /// Who voted one way: 1 for confirmed, -1 for disputed.
+    func voters(_ vote: Int) -> [String] { votes.filter { $0.vote == vote }.map { $0.profiles?.username ?? "unknown" }.sorted() }
+
+    /// "1 of 2 confirmed · 1 disputed", or who decided it.
+    var tally: String {
+        switch status {
+        case .pending:
+            let disputes = voters(-1).count
+            return "\(voters(1).count) of \(Self.votesNeeded) confirmed" + (disputes > 0 ? " · \(disputes) disputed" : "")
+        case .applied: return "Confirmed by \(voters(1).formatted(.list(type: .and)))"
+        case .rejected: return "Disputed by \(voters(-1).formatted(.list(type: .and)))"
+        }
+    }
 
     func vote(of user: UUID?) -> Int? { votes.first { $0.userId == user }?.vote }
 
@@ -106,6 +121,14 @@ struct Stock: Decodable, Identifiable, Hashable, Sendable {
 
     var name: String { profiles?.username ?? "unknown" }
     var price: Double { basePrice + slope * Double(sharesOut) }
+
+    /// The price if this event were applied now.
+    func price(after event: LifeEvent) -> Double { basePrice * event.multiplier + slope * Double(sharesOut) }
+
+    /// Events this player hasn't voted on yet.
+    func eventsAwaiting(_ user: UUID?) -> [LifeEvent] {
+        user == nil ? [] : events.filter { $0.status == .pending && $0.vote(of: user) == nil }
+    }
 
     func shares(heldBy user: UUID?) -> Int { holdings.first { $0.userId == user }?.shares ?? 0 }
 

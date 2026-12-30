@@ -107,36 +107,16 @@ struct StockDetail: View {
     private func events(_ stock: Stock) -> some View {
         Section {
             ForEach(stock.events.sorted { $0.createdAt > $1.createdAt }) { event in
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("\(LifeEventPreset.emoji(for: event.type)) \(event.label)").font(.subheadline.weight(.medium))
-                    Text("\(LifeEvent.effect(multiplier: event.multiplier, dividend: event.dividend)) · by \(event.profiles?.username ?? "unknown")"
-                        + (event.status == .pending ? " · \(event.confirmations) of \(LifeEvent.votesNeeded) confirmed" : event.status == .rejected ? " · rejected" : ""))
-                        .font(.caption).foregroundStyle(.secondary)
-                    if event.status == .pending, session.account != nil {
-                        HStack {
-                            voteButton("Confirm", 1, on: event)
-                            voteButton("Dispute", -1, on: event)
-                        }
-                    }
+                EventRow(event: event, stock: stock, isBusy: isBusy, drawer: drawer) { vote in
+                    run { try await Backend.vote(vote, on: event.id) }
                 }
-                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             }
             if session.account != nil {
                 Button("Log a life event", systemImage: "plus") { drawer.show(.newEvent(stock.id)) }
             }
         } header: { Text("Life events") } footer: {
-            Text("An event moves the price once \(LifeEvent.votesNeeded) people confirm it, counting whoever logged it.")
+            Text("\(LifeEvent.votesNeeded) confirmations move the price, counting whoever logged it. \(LifeEvent.votesNeeded) disputes reject the event.")
         }
-    }
-
-    private func voteButton(_ title: String, _ vote: Int, on event: LifeEvent) -> some View {
-        let isMine = event.vote(of: session.userID) == vote
-        return Button { run { try await Backend.vote(vote, on: event.id) } } label: {
-            Text(isMine ? "\(title)\(vote == 1 ? "ed" : "d")" : title).font(.caption.weight(.semibold))
-        }
-        .buttonStyle(.bordered)
-        .tint(vote == 1 ? .accent : .red)
-        .disabled(isBusy || isMine)
     }
 
     @ViewBuilder private func holders(_ stock: Stock) -> some View {

@@ -8,6 +8,10 @@ final class MessagesViewController: MSMessagesAppViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        #if targetEnvironment(macCatalyst)
+        // A Mac moves the bar into the window's toolbar, and a view inside Messages has none.
+        UINavigationBar.appearance().preferredBehavioralStyle = .pad
+        #endif
         #if targetEnvironment(simulator)
         // The iOS 26.3 simulator never tells a live bubble which message it is showing.
         if presentationStyle == .transcript { showBubble(CardLink(Self.lastSent)) }
@@ -35,7 +39,12 @@ final class MessagesViewController: MSMessagesAppViewController {
 
     override func contentSizeThatFits(_ size: CGSize) -> CGSize {
         guard let host else { return size }
-        return CGSize(width: size.width, height: host.sizeThatFits(in: size).height)
+        #if targetEnvironment(macCatalyst)
+        let width = min(size.width, 320) // a Mac offers most of the window
+        #else
+        let width = size.width
+        #endif
+        return CGSize(width: width, height: host.sizeThatFits(in: CGSize(width: width, height: size.height)).height)
     }
 
     private func showBubble(_ link: CardLink?) {
@@ -43,6 +52,7 @@ final class MessagesViewController: MSMessagesAppViewController {
         switch link {
         case .market(let id, let options): show(MarketBubble(id: id, optionCount: options, openDrawer: openDrawer))
         case .stock(let id): show(StockBubble(id: id, openDrawer: openDrawer))
+        case .event(let id, let stock): show(EventBubble(id: id, stockID: stock, openDrawer: openDrawer))
         case nil: show(Text("This card can't be shown.").foregroundStyle(.secondary).padding())
         }
     }

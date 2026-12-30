@@ -105,6 +105,7 @@ export default async function StockPage({ params }: PageProps) {
       applied_at: e.applied_at,
       proposerName: e.profiles?.username ?? 'someone',
       confirmCount: myRows.filter(c => c.vote === 1).length,
+      disputeCount: myRows.filter(c => c.vote === -1).length,
       myVote: user ? myRows.find(c => c.user_id === user.id)?.vote ?? null : null,
     }
   })

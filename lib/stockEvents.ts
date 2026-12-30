@@ -29,8 +29,8 @@ export const EVENT_PRESET_BY_KEY: Record<string, EventPreset> = Object.fromEntri
   EVENT_PRESETS.map(p => [p.key, p])
 )
 
-// Number of confirmations (incl. the proposer) needed to auto-apply an event.
-export const EVENT_CONFIRM_THRESHOLD = 2
+// Confirmations (incl. the proposer) that apply an event, or disputes that reject it.
+export const EVENT_VOTES_NEEDED = 2
 
 // Human-readable price effect, e.g. "+15%" or "−30%".
 export function multiplierLabel(multiplier: number): string {
