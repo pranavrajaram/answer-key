@@ -3,7 +3,7 @@
 -- Creates 3 sample profiles and markets with bets.
 -- NOTE: These profiles use fake UUIDs and are NOT linked to
 -- real auth.users entries — they exist purely for demo display.
--- Real users are created on first login via /auth/callback.
+-- Real users are created on first login by app/login/actions.ts.
 -- ============================================================
 
 -- ── Fake profiles (demo users) ───────────────────────────────

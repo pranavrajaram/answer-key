@@ -29,6 +29,16 @@ export interface Bet {
   profiles?: Profile
 }
 
+export interface Sell {
+  id: string
+  market_id: string
+  user_id: string
+  option: string
+  shares: number
+  proceeds: number
+  created_at: string
+}
+
 export interface Transaction {
   id: string
   user_id: string

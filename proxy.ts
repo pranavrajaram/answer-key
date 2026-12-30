@@ -31,13 +31,14 @@ export async function proxy(request: NextRequest) {
 
   const { pathname } = request.nextUrl
   const isAuthPage = pathname.startsWith('/login')
-  const isAuthCallback = pathname.startsWith('/auth/callback')
+  // The link in the sign-in email.
+  const isSignInLink = pathname === '/auth/confirm'
   // Individual stock pages are publicly viewable (read-only) so link previews
   // unfurl in chats. Matches /stocks/<id> and /stocks/<id>/... but NOT the
   // /stocks index, which stays private (no public directory of everyone).
   const isPublicStock = /^\/stocks\/[^/]+/.test(pathname)
 
-  if (!user && !isAuthPage && !isAuthCallback && !isPublicStock) {
+  if (!user && !isAuthPage && !isSignInLink && !isPublicStock) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'
     return NextResponse.redirect(url)
