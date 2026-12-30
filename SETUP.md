@@ -6,7 +6,7 @@ Go to [supabase.com](https://supabase.com) → New project.
 
 ## 2. Run the schema
 
-In the Supabase Dashboard → **SQL Editor**, paste and run `supabase/schema.sql`, then `supabase/addons.sql` (selling, comments and deleting markets).
+In the Supabase Dashboard → **SQL Editor**, paste and run `supabase/schema.sql`, then `supabase/addons.sql` (selling, comments and deleting markets), then `supabase/stocks.sql` and `supabase/stocks-realtime.sql` (the friend stock market).
 
 Optionally run `supabase/seed.sql` for sample data (note: seed profiles use fake UUIDs and won't be linked to real auth users — they're just for display).
 

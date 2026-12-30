@@ -17,6 +17,12 @@ enum Backend {
         + "profiles(username), bets(id, user_id, option, amount, created_at, profiles(username)), "
         + "sells(user_id, option, shares, proceeds)"
 
+    private static let stockColumns = "id, ticker, base_price, slope, shares_outstanding, tradable, created_at, "
+        + "profiles!stocks_profile_id_fkey(username), stock_holdings(user_id, shares, profiles(username)), "
+        + "stock_trades(id, side, shares, cost, spot_after, created_at, profiles(username)), "
+        + "stock_events(id, type, label, multiplier, dividend_per_share, status, created_at, "
+        + "profiles!stock_events_proposed_by_fkey(username), stock_event_confirmations(user_id, vote))"
+
     private static func setting(_ key: String) -> String {
         Bundle.main.object(forInfoDictionaryKey: key) as! String
     }
@@ -28,11 +34,11 @@ enum Backend {
     }
 
     static func unresolvedMarkets() async throws -> [Market] {
-        let rows: ReadableMarkets = try await client.from("markets").select(marketColumns)
+        let rows: Readable<Market> = try await client.from("markets").select(marketColumns)
             .is("resolved_option", value: nil)
             .order("closes_at")
             .execute().value
-        return rows.markets
+        return rows.items
     }
 
     static func createMarket(question: String, options: [String], percents: [Int], closesAt: Date) async throws -> Market {
@@ -61,6 +67,40 @@ enum Backend {
     static func resolve(_ market: UUID, winner: String) async throws {
         struct Params: Encodable { let p_market_id: UUID, p_winning_option: String }
         try await client.rpc("resolve_market", params: Params(p_market_id: market, p_winning_option: winner)).execute()
+    }
+
+    // MARK: Stocks
+
+    static func stock(_ id: UUID) async throws -> Stock {
+        try await client.from("stocks").select(stockColumns).eq("id", value: id).single().execute().value
+    }
+
+    static func stocks() async throws -> [Stock] {
+        let rows: Readable<Stock> = try await client.from("stocks").select(stockColumns).execute().value
+        return rows.items
+    }
+
+    /// Returns the points paid, which can differ from the quote if someone traded first.
+    static func buy(_ shares: Int, of stock: UUID) async throws -> Int {
+        try await client.rpc("buy_stock", params: StockOrder(p_stock_id: stock, p_shares: shares)).execute().value
+    }
+
+    /// Returns the points received.
+    static func sell(_ shares: Int, of stock: UUID) async throws -> Int {
+        try await client.rpc("sell_stock", params: StockOrder(p_stock_id: stock, p_shares: shares)).execute().value
+    }
+
+    private struct StockOrder: Encodable { let p_stock_id: UUID, p_shares: Int }
+
+    static func logEvent(type: String, label: String, multiplier: Double, dividend: Int, on stock: UUID) async throws {
+        struct Params: Encodable { let p_stock_id: UUID, p_type: String, p_label: String, p_multiplier: Double, p_dividend: Int }
+        try await client.rpc("propose_event", params: Params(p_stock_id: stock, p_type: type, p_label: label, p_multiplier: multiplier, p_dividend: dividend)).execute()
+    }
+
+    /// 1 confirms the event, -1 disputes it.
+    static func vote(_ vote: Int, on event: UUID) async throws {
+        struct Params: Encodable { let p_event_id: UUID, p_vote: Int }
+        try await client.rpc("confirm_event", params: Params(p_event_id: event, p_vote: vote)).execute()
     }
 
     // MARK: Account

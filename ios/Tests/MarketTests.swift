@@ -62,7 +62,7 @@ final class MarketTests: XCTestCase {
                     row("one", q: "[50]", options: #"["Yes"]"#), row("also fine", q: "[0,10]")].joined(separator: ",")
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        let markets = try decoder.decode(ReadableMarkets.self, from: Data("[\(json)]".utf8)).markets
+        let markets = try decoder.decode(Readable<Market>.self, from: Data("[\(json)]".utf8)).items
         XCTAssertEqual(markets.map(\.question), ["fine", "also fine"])
     }
 
@@ -75,7 +75,7 @@ final class MarketTests: XCTestCase {
     }
 
     func testTypedOddsStayInRange() {
-        let typed = ["-9223372036854775808", "-1", "9223372036854775807", "99999999999999999999", "", "40"].map(Market.percent(typed:))
+        let typed = ["-9223372036854775808", "-1", "9223372036854775807", "99999999999999999999", "", "40"].map(Market.typedPercent)
         XCTAssertEqual(typed, [0, 0, 100, 0, 0, 40])
     }
 

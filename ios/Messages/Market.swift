@@ -69,7 +69,7 @@ struct Market: Decodable, Identifiable, Hashable, Sendable {
     }
 
     /// Reads typed odds. Out-of-range numbers are pulled back so adding them up can't overflow.
-    static func percent(typed text: String) -> Int { min(max(Int(text) ?? 0, 0), 100) }
+    static func typedPercent(_ text: String) -> Int { min(max(Int(text) ?? 0, 0), 100) }
 
     /// The most a player can bet at once. Same as the website's slider: 10 to 500, in tens.
     static func largestBet(balance: Int) -> Int { min(balance, 500) / 10 * 10 }
@@ -151,17 +151,17 @@ extension Market {
     }
 }
 
-/// A list that leaves out broken markets, so one can't hide the rest.
-struct ReadableMarkets: Decodable {
-    let markets: [Market]
+/// A list that leaves out broken rows, so one can't hide the rest.
+struct Readable<Item: Decodable>: Decodable {
+    let items: [Item]
 
     private struct Row: Decodable {
-        let market: Market?
-        init(from decoder: Decoder) { market = try? Market(from: decoder) }
+        let item: Item?
+        init(from decoder: Decoder) { item = try? Item(from: decoder) }
     }
 
     init(from decoder: Decoder) throws {
-        markets = try [Row](from: decoder).compactMap(\.market)
+        items = try [Row](from: decoder).compactMap(\.item)
     }
 }
 

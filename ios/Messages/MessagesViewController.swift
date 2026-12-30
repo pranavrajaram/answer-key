@@ -1,7 +1,7 @@
 import Messages
 import SwiftUI
 
-/// Messages makes one of these for the drawer and one for every market card on screen.
+/// Messages makes one of these for the drawer and one for every card on screen.
 final class MessagesViewController: MSMessagesAppViewController {
     private let drawer = Drawer()
     private var host: UIHostingController<AnyView>?
@@ -10,14 +10,14 @@ final class MessagesViewController: MSMessagesAppViewController {
         super.viewDidLoad()
         #if targetEnvironment(simulator)
         // The iOS 26.3 simulator never tells a live bubble which message it is showing.
-        if presentationStyle == .transcript { showBubble(MarketLink(Self.lastSent)) }
+        if presentationStyle == .transcript { showBubble(CardLink(Self.lastSent)) }
         #endif
     }
 
     override func willBecomeActive(with conversation: MSConversation) {
         super.willBecomeActive(with: conversation)
         if presentationStyle == .transcript {
-            showBubble(MarketLink(conversation.selectedMessage?.url))
+            showBubble(CardLink(conversation.selectedMessage?.url))
         } else {
             showDrawer(selecting: conversation.selectedMessage)
         }
@@ -25,7 +25,7 @@ final class MessagesViewController: MSMessagesAppViewController {
 
     override func didSelect(_ message: MSMessage, conversation: MSConversation) {
         super.didSelect(message, conversation: conversation)
-        drawer.open(MarketLink(message.url))
+        drawer.open(CardLink(message.url))
     }
 
     override func didTransition(to presentationStyle: MSMessagesAppPresentationStyle) {
@@ -38,11 +38,12 @@ final class MessagesViewController: MSMessagesAppViewController {
         return CGSize(width: size.width, height: host.sizeThatFits(in: size).height)
     }
 
-    private func showBubble(_ link: MarketLink?) {
-        if let link {
-            show(MarketBubble(link: link) { [weak self] in self?.requestPresentationStyle(.expanded) })
-        } else {
-            show(Text("This market can't be shown.").foregroundStyle(.secondary).padding())
+    private func showBubble(_ link: CardLink?) {
+        let openDrawer: () -> Void = { [weak self] in self?.requestPresentationStyle(.expanded) }
+        switch link {
+        case .market(let id, let options): show(MarketBubble(id: id, optionCount: options, openDrawer: openDrawer))
+        case .stock(let id): show(StockBubble(id: id, openDrawer: openDrawer))
+        case nil: show(Text("This card can't be shown.").foregroundStyle(.secondary).padding())
         }
     }
 
@@ -51,14 +52,14 @@ final class MessagesViewController: MSMessagesAppViewController {
         drawer.expand = { [weak self] in self?.requestPresentationStyle(.expanded) }
         drawer.post = { [weak self] in self?.post($0) }
         if host == nil { show(DrawerView(drawer: drawer)) }
-        if let message { drawer.open(MarketLink(message.url)) }
+        if let message { drawer.open(CardLink(message.url)) }
     }
 
-    private func post(_ market: Market) {
+    private func post(_ card: Card) {
         guard let conversation = activeConversation else { return }
         let selected = conversation.selectedMessage
-        let isSameMarket = MarketLink(selected?.url)?.id == market.id
-        let message = MSMessage(market: market, session: isSameMarket ? selected?.session : nil)
+        let isSameCard = CardLink(selected?.url) == card.link
+        let message = MSMessage(card: card, session: isSameCard ? selected?.session : nil)
         #if targetEnvironment(simulator)
         Self.lastSent = message.url
         #endif

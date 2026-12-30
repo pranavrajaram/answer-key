@@ -3,16 +3,22 @@ import SwiftUI
 
 /// What the drawer is showing, and what it can ask Messages to do.
 @MainActor @Observable final class Drawer {
-    enum Page: Hashable { case market(UUID), newMarket, signIn }
+    enum Page: Hashable { case market(UUID), newMarket, stock(UUID), newEvent(UUID), signIn }
+    enum Tab { case markets, stocks }
 
     var path: [Page] = []
+    var tab = Tab.markets
     var isExpanded = false
     var failure: String?
     @ObservationIgnored var expand: () -> Void = {}
-    @ObservationIgnored var post: (Market) -> Void = { _ in }
+    @ObservationIgnored var post: (Card) -> Void = { _ in }
 
-    func open(_ link: MarketLink?) {
-        if let link { path = [.market(link.id)] }
+    func open(_ link: CardLink?) {
+        switch link {
+        case .market(let id, _): (tab, path) = (.markets, [.market(id)])
+        case .stock(let id): (tab, path) = (.stocks, [.stock(id)])
+        case nil: break
+        }
     }
 
     /// Pages with a keyboard need the full-height drawer.
@@ -27,11 +33,13 @@ struct DrawerView: View {
 
     var body: some View {
         NavigationStack(path: $drawer.path) {
-            MarketList(drawer: drawer)
+            Home(drawer: drawer)
                 .navigationDestination(for: Drawer.Page.self) { page in
                     switch page {
                     case .market(let id): MarketDetail(id: id, drawer: drawer)
                     case .newMarket: NewMarket(drawer: drawer)
+                    case .stock(let id): StockDetail(id: id, drawer: drawer)
+                    case .newEvent(let id): NewLifeEvent(stock: id, drawer: drawer)
                     case .signIn: SignIn(drawer: drawer)
                     }
                 }
@@ -42,6 +50,47 @@ struct DrawerView: View {
         .task {
             // Back from reading the email: carry on at the code.
             if drawer.path.isEmpty, SentCode.email != nil { drawer.show(.signIn) }
+        }
+    }
+}
+
+/// The two lists, with the account on top.
+private struct Home: View {
+    @Bindable var drawer: Drawer
+    private let session = Session.shared
+
+    var body: some View {
+        Group {
+            switch drawer.tab {
+            case .markets: MarketList(drawer: drawer)
+            case .stocks: StockList(drawer: drawer)
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            Picker("Show", selection: $drawer.tab) {
+                Text("Markets").tag(Drawer.Tab.markets)
+                Text("Stocks").tag(Drawer.Tab.stocks)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal).padding(.vertical, 6)
+        }
+        .navigationTitle(session.account.map { "\($0.balance) pts" } ?? "Answer Key")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                if let account = session.account {
+                    Menu(account.username) {
+                        Button("Sign out", role: .destructive) { Task { try? await Backend.signOut() } }
+                    }
+                } else {
+                    Button("Sign in") { drawer.show(.signIn) }
+                }
+            }
+            if drawer.tab == .markets {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("New market", systemImage: "plus") { drawer.show(session.account == nil ? .signIn : .newMarket) }
+                }
+            }
         }
     }
 }
@@ -64,22 +113,6 @@ struct MarketList: View {
                 ProgressView().frame(maxWidth: .infinity)
             }
         }
-        .navigationTitle(session.account.map { "\($0.balance) pts" } ?? "Markets")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                if let account = session.account {
-                    Menu(account.username) {
-                        Button("Sign out", role: .destructive) { Task { try? await Backend.signOut() } }
-                    }
-                } else {
-                    Button("Sign in") { drawer.show(.signIn) }
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("New market", systemImage: "plus") { drawer.show(session.account == nil ? .signIn : .newMarket) }
-            }
-        }
         .refreshable { await load() }
         .task { await load() }
     }
@@ -98,7 +131,7 @@ struct MarketList: View {
                             .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
-                        Button("Send to chat", systemImage: "arrow.up.circle.fill") { drawer.post(market) }
+                        Button("Send to chat", systemImage: "arrow.up.circle.fill") { drawer.post(market.card) }
                             .labelStyle(.iconOnly)
                             .buttonStyle(.borderless)
                             .font(.title2)

@@ -85,6 +85,51 @@ import XCTest
         snapshot("2-settled")
     }
 
+    func testTradingAFriendsStock() async throws {
+        openDrawer()
+        try await signIn(as: "alice")
+        tap("Stocks")
+        XCTAssert(text(containing: "$BOB").waitForExistence(timeout: 10))
+        snapshot("s1-list")
+
+        // Send Bob's stock and buy it inside the bubble: shares cost 10.25, 10.75 and so on, rounded.
+        tap("Send BOB to chat")
+        sendStagedCard()
+        tap("bubble-buy")
+        tap("More shares")
+        XCTAssertEqual(messages.buttons["bubble-trade"].label, "Buy for 21")
+        snapshot("s2-buying")
+        tap("bubble-trade")
+        XCTAssert(messages.staticTexts["You bought 2 shares for 21 pts."].waitForExistence(timeout: 10))
+        XCTAssert(text(containing: "You hold 2, worth 22 pts").waitForExistence(timeout: 10))
+        snapshot("s3-holding")
+
+        // A friend buys; the price in this bubble moves by itself.
+        let stock = try await stockID("BOB")
+        try await friendCalls("buy_stock", ["p_stock_id": stock, "p_shares": 4])
+        XCTAssert(text(containing: "13.0 pts").waitForExistence(timeout: 10))
+
+        // Sell one in the drawer, then log an event and have the friend confirm it.
+        tap("Details")
+        tap("Sell")
+        XCTAssertEqual(messages.buttons["detail-trade"].label, "Sell 1 for 13 pts")
+        snapshot("s4-detail")
+        tap("detail-trade")
+        XCTAssert(text(containing: "you hold 1").waitForExistence(timeout: 10))
+        let log = messages.buttons["Log a life event"]
+        for _ in 0..<4 where !log.isHittable { messages.swipeUp() }
+        log.tap()
+        snapshot("s5-event")
+        tap("Log")
+        XCTAssert(text(containing: "+15% · by alice · 1 of 2 confirmed").waitForExistence(timeout: 10))
+        snapshot("s6-pending")
+        try await friendCalls("confirm_event", ["p_event_id": try await pendingEvent(on: stock), "p_vote": 1])
+        XCTAssert(messages.buttons["Dispute"].waitForNonExistence(timeout: 10), "a confirmed event is no longer up for a vote")
+        for _ in 0..<4 where !text(containing: "14.0 pts").exists { messages.swipeDown() }
+        XCTAssert(text(containing: "14.0 pts").exists, "10 x 1.15 + 5 x 0.5")
+        snapshot("s7-applied")
+    }
+
     // MARK: Messages
 
     private func openDrawer(landingOn title: String = "New market") {
@@ -173,14 +218,30 @@ import XCTest
     }
 
     private func friendBets(_ amount: Int, on option: String) async throws {
+        let market = try await firstID("markets?select=id&question=like.*marathon*")
+        try await friendCalls("place_bet", ["p_market_id": market, "p_option": option, "p_amount": amount])
+    }
+
+    private func stockID(_ ticker: String) async throws -> String { try await firstID("stocks?select=id&ticker=eq.\(ticker)") }
+
+    private func pendingEvent(on stock: String) async throws -> String {
+        try await firstID("stock_events?select=id&status=eq.pending&stock_id=eq.\(stock)")
+    }
+
+    private func firstID(_ query: String) async throws -> String {
+        struct Row: Decodable { let id: String }
+        var request = URLRequest(url: URL(string: "\(api)/rest/v1/\(query)")!)
+        request.setValue(anonKey, forHTTPHeaderField: "apikey")
+        let (data, _) = try await URLSession.shared.data(for: request)
+        return try XCTUnwrap(JSONDecoder().decode([Row].self, from: data).first).id
+    }
+
+    /// Bob does something from his own phone.
+    private func friendCalls(_ function: String, _ params: [String: any Sendable]) async throws {
         struct Token: Decodable { let access_token: String }
-        struct Row: Decodable { let id: UUID }
         let login = try await post("/auth/v1/token?grant_type=password", ["email": "bob@example.com", "password": "password"])
         let token = try JSONDecoder().decode(Token.self, from: login).access_token
-        var request = URLRequest(url: URL(string: "\(api)/rest/v1/markets?select=id&question=like.*marathon*")!)
-        request.setValue(anonKey, forHTTPHeaderField: "apikey")
-        let market = try JSONDecoder().decode([Row].self, from: try await URLSession.shared.data(for: request).0)[0].id
-        _ = try await post("/rest/v1/rpc/place_bet", ["p_market_id": market.uuidString, "p_option": option, "p_amount": amount], token: token)
+        _ = try await post("/rest/v1/rpc/\(function)", params, token: token)
     }
 
     private func post(_ path: String, _ body: [String: any Sendable], token: String? = nil) async throws -> Data {

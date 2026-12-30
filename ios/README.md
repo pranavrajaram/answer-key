@@ -4,8 +4,11 @@ An iMessage app for the group chat. Send a market as a card and everyone's copy
 stays live: odds move as people bet, and you bet by tapping inside the bubble.
 The drawer lists markets, creates them, sells, settles and shows who bet what.
 
+Friends' stocks work the same way: send one as a live card, trade it in the bubble,
+and use the drawer for the price history, life events, holders and trades.
+
 It talks straight to the site's Supabase project as the signed-in player, so
-points, rules and markets are the same as on the website. There is no extra server.
+points, rules, markets and stocks are the same as on the website. There is no extra server.
 
 ## Before it works against the live project
 

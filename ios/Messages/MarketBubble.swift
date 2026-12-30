@@ -6,7 +6,8 @@ import SwiftUI
 /// Messages allows only simple taps here, no keyboard, and sets the height once.
 /// Every state below therefore takes the same space.
 struct MarketBubble: View {
-    let link: MarketLink
+    let id: UUID
+    let optionCount: Int
     let openDrawer: () -> Void
 
     @State private var market: Market?
@@ -46,7 +47,7 @@ struct MarketBubble: View {
                     .disabled(isBetting)
                 }
             } else {
-                ForEach(0..<link.optionCount, id: \.self) { _ in OddsRow(option: " ", odds: 0).redacted(reason: .placeholder) }
+                ForEach(0..<optionCount, id: \.self) { _ in OddsRow(option: " ", odds: 0).redacted(reason: .placeholder) }
             }
 
             footer.font(.footnote).frame(height: 36)
@@ -61,9 +62,10 @@ struct MarketBubble: View {
             Text(notice).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
         } else if let market, let selected, !isOffline {
             HStack(spacing: 6) {
-                stepButton("minus", to: Self.stakes.last { $0 < stake })
+                let less = Self.stakes.last { $0 < stake }, more = Self.stakes.first { $0 > stake && $0 <= balance }
+                StepButton(symbol: "minus", label: "Bet less", isEnabled: less != nil && !isBetting) { stake = less ?? stake }
                 Text("\(stake)").font(.subheadline.weight(.semibold)).monospacedDigit().frame(minWidth: 34)
-                stepButton("plus", to: Self.stakes.first { $0 > stake && $0 <= balance })
+                StepButton(symbol: "plus", label: "Bet more", isEnabled: more != nil && !isBetting) { stake = more ?? stake }
                 Spacer(minLength: 0)
                 Button { bet(on: selected, in: market) } label: {
                     Text(isBetting ? "Betting…" : "Bet \(stake)").fontWeight(.semibold).lineLimit(1)
@@ -83,13 +85,6 @@ struct MarketBubble: View {
 
     private static let stakes = [10, 20, 50, 100, 200, 500]
     private var balance: Int { session.account?.balance ?? 0 }
-
-    private func stepButton(_ symbol: String, to amount: Int?) -> some View {
-        Button { if let amount { stake = amount } } label: { Image(systemName: symbol).frame(width: 18, height: 18) }
-            .buttonStyle(.bordered)
-            .disabled(amount == nil || isBetting)
-            .accessibilityLabel(symbol == "plus" ? "Bet more" : "Bet less")
-    }
 
     private func summary(of market: Market) -> String {
         switch market.status {
@@ -127,7 +122,7 @@ struct MarketBubble: View {
     private func reload() async {
         // A failed reload keeps the last odds; the next pass tries again.
         do {
-            let latest = try await Backend.market(link.id)
+            let latest = try await Backend.market(id)
             if latest.status != .open { selected = nil }
             market = latest
             isOffline = false
